@@ -8,7 +8,7 @@ const path     = require('path');
 const fs       = require('fs');
 const logger   = require('../utils/logger');
 
-const DB_PATH = path.join(__dirname, '../../data/notifications.db');
+const DB_PATH = require('../db/dbPath');
 const getDb   = () => new Database(DB_PATH);
 
 // 로드된 플러그인 레지스트리

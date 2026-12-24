@@ -10,8 +10,10 @@ WORKDIR /app
 COPY package*.json ./
 RUN npm ci --omit=dev
 
-# 소스 복사
+# 소스 복사 (CLI·스크립트 포함: 컨테이너 안에서 npm run admin / npm run smoke 가능)
 COPY src/ ./src/
+COPY cli/ ./cli/
+COPY scripts/ ./scripts/
 
 # 데이터/로그 볼륨 마운트 포인트
 RUN mkdir -p /app/data /app/logs

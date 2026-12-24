@@ -6,7 +6,7 @@ const Database = require('better-sqlite3');
 const path     = require('path');
 const logger   = require('../utils/logger');
 
-const DB_PATH = path.join(__dirname, '../../data/notifications.db');
+const DB_PATH = require('../db/dbPath');
 const getDb   = () => new Database(DB_PATH);
 
 // 채널별 단가 설정 (원화)

@@ -6,7 +6,7 @@ const Database = require('better-sqlite3');
 const path     = require('path');
 const logger   = require('../utils/logger');
 
-const DB_PATH = path.join(__dirname, '../../data/notifications.db');
+const DB_PATH = require('../db/dbPath');
 const getDb   = () => new Database(DB_PATH);
 
 // ── FTS 테이블 초기화 ──────────────────────────────────────────────
@@ -17,7 +17,6 @@ function initSearchTables() {
   db.exec(`
     CREATE VIRTUAL TABLE IF NOT EXISTS search_messages
     USING fts5(
-      rowid UNINDEXED,
       tenant_id UNINDEXED,
       channel,
       recipient,
@@ -31,7 +30,6 @@ function initSearchTables() {
 
     CREATE VIRTUAL TABLE IF NOT EXISTS search_templates
     USING fts5(
-      rowid UNINDEXED,
       tenant_id UNINDEXED,
       channel,
       name,
@@ -54,8 +52,8 @@ function rebuildMessageIndex(tenantId = 'default') {
   db.prepare("DELETE FROM search_messages WHERE tenant_id=?").run(tenantId);
 
   const rows = db.prepare(`
-    SELECT id, tenant_id, channel, recipient, subject,
-      COALESCE(content, body, '') AS content,
+    SELECT id, tenant_id, type AS channel, recipient, subject,
+      COALESCE(content, '') AS content,
       '' AS template_name, status, created_at
     FROM send_logs WHERE tenant_id=?
     ORDER BY created_at DESC LIMIT 50000
@@ -81,7 +79,7 @@ function rebuildTemplateIndex(tenantId = 'default') {
   db.prepare("DELETE FROM search_templates WHERE tenant_id=?").run(tenantId);
 
   const rows = db.prepare(
-    "SELECT id, tenant_id, channel, name, COALESCE(subject,'') AS subject, COALESCE(body,'') AS body FROM templates WHERE tenant_id=?"
+    "SELECT id, tenant_id, type AS channel, name, COALESCE(subject,'') AS subject, COALESCE(content,'') AS body FROM templates WHERE tenant_id=?"
   ).all(tenantId);
 
   const ins = db.prepare(`

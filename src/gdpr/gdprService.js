@@ -6,7 +6,7 @@ const Database = require('better-sqlite3');
 const path     = require('path');
 const logger   = require('../utils/logger');
 
-const DB_PATH = path.join(__dirname, '../../data/notifications.db');
+const DB_PATH = require('../db/dbPath');
 const getDb   = () => new Database(DB_PATH);
 
 // ── 테이블 초기화 ──────────────────────────────────────────────────
@@ -195,7 +195,7 @@ function processAccessRequest(requestId, processedBy = 'system') {
     subject,
     exportedAt: new Date().toISOString(),
     sendLogs: db.prepare(
-      'SELECT id,channel,status,created_at FROM send_logs WHERE tenant_id=? AND recipient=? LIMIT 1000'
+      'SELECT id,type AS channel,status,created_at FROM send_logs WHERE tenant_id=? AND recipient=? LIMIT 1000'
     ).all(tenantId, subject),
     subscriptions: db.prepare(
       'SELECT channel,category,status,opt_in_at,opt_out_at FROM subscriptions WHERE tenant_id=? AND address=?'

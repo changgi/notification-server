@@ -7,7 +7,7 @@ const path     = require('path');
 const crypto   = require('crypto');
 const logger   = require('../utils/logger');
 
-const DB_PATH = path.join(__dirname, '../../data/notifications.db');
+const DB_PATH = require('../db/dbPath');
 const getDb   = () => new Database(DB_PATH);
 
 // ── 요금제 정의 ───────────────────────────────────────────────────
@@ -189,7 +189,7 @@ function getUsage(tenantId, period) {
 
   // 실제 발송 데이터에서도 집계
   const db2    = getDb();
-  const actual = db2.prepare(`SELECT UPPER(channel) AS channel, COUNT(*) AS cnt FROM send_logs WHERE tenant_id=? AND strftime('%Y-%m',created_at)=? GROUP BY channel`).all(tenantId, p);
+  const actual = db2.prepare(`SELECT UPPER(type) AS channel, COUNT(*) AS cnt FROM send_logs WHERE tenant_id=? AND strftime('%Y-%m',created_at)=? GROUP BY type`).all(tenantId, p);
   db2.close();
 
   const usage = {};

@@ -14,7 +14,7 @@ const path     = require('path');
 const crypto   = require('crypto');
 const logger   = require('../utils/logger');
 
-const DB_PATH = path.join(__dirname, '../../data/notifications.db');
+const DB_PATH = require('../db/dbPath');
 const getDb   = () => new Database(DB_PATH);
 
 // ── 테이블 초기화 ──────────────────────────────────────────────────

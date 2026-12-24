@@ -164,65 +164,65 @@ const PORT       = process.env.PORT || 3000;
 });
 
 // ── DB 초기화
-try { initTenantTables(); } catch {}
+try { initTenantTables(); } catch (err) { logger.warn('[Init] initTenantTables 실패', { error: err.message }); }
 try { const db = require('./db/database'); if (typeof initV9Tables === 'function') initV9Tables(db); } catch {}
-try { initContactTables(); } catch {}
-try { initAbTestTables(); } catch {}
-try { initOutboundWebhookTables(); } catch {}
-try { initSubscriptionTables(); } catch {}
-try { initAnalyticsTables(); } catch {}
-try { initFailoverTables(); } catch {}
-try { initAuditTables(); } catch {}
-try { initDeliveryTables(); } catch {}
-try { initCenterTables(); }  catch {}
-try { initOmnichannelTables(); } catch {}
-try { initDigestTables(); }  catch {}
-try { initVersionTables(); }    catch {}
-try { initGdprTables(); }      catch {}
-try { initSendTimeTables(); }  catch {}
-try { initInboxTables(); }     catch {}
-try { initPluginTables(); }         catch {}
-try { initCustomMetricsTables(); }  catch {}
-try { initCollabTables(); }          catch {}
-try { initAiComposerTables(); }      catch {}
-try { initStreamingTables(); }       catch {}
-try { initContactImportTables(); }   catch {}
-try { initGatewayTables(); }          catch {}
-try { initCampaignBuilderTables(); }  catch {}
-try { initCalendarTables(); }         catch {}
-try { initBillingV2Tables(); }        catch {}
-try { initRuleDslTables(); }          catch {}
-try { initSimulatorTables(); }        catch {}
-try { initWidgetTables(); }           catch {}
-try { initJourneyTables(); }          catch {}
-try { initAbAnalyticsTables(); }      catch {}
-try { initRateLimitV2Tables(); }     catch {}
-try { initFormBuilderTables(); }     catch {}
-try { initCenterV2Tables(); }        catch {}
-try { createDefaultForms(); }        catch {}
-try { initAdvExportTables(); }      catch {}
-try { initMonitorTables(); }        catch {}
-try { initPredictionTables(); }      catch {}
-try { initSmartRetryTables(); }      catch {}
-try { initMarketplaceTables(); }    catch {}
-try { initDebuggerTables(); }       catch {}
-try { initWorkspaceTables(); }      catch {}
-try { seedBuiltinMetrics(); }       catch {}
-try { initPipelineTables(); }  catch {}
-try { createSamplePlugin(); }  catch {}
-try { initThreadTables(); }    catch {}
-try { initSentimentTables(); } catch {}
-try { initSlaTables(); }       catch {}
-try { initAdvScheduleTables(); } catch {}
-try { initSegmentTables(); } catch {}
-try { initSendRulesTables(); }   catch {}
-try { initRouterTables(); }  catch {}
-try { initSearchTables(); }  catch {}
-try { initBillingTables(); } catch {}
-try { initPersonalizationTables(); } catch {}
-try { initFlowTables(); } catch {}
-try { initQuotaTables(); } catch {}
-try { initRetryRuleTables(); } catch {}
+try { initContactTables(); } catch (err) { logger.warn('[Init] initContactTables 실패', { error: err.message }); }
+try { initAbTestTables(); } catch (err) { logger.warn('[Init] initAbTestTables 실패', { error: err.message }); }
+try { initOutboundWebhookTables(); } catch (err) { logger.warn('[Init] initOutboundWebhookTables 실패', { error: err.message }); }
+try { initSubscriptionTables(); } catch (err) { logger.warn('[Init] initSubscriptionTables 실패', { error: err.message }); }
+try { initAnalyticsTables(); } catch (err) { logger.warn('[Init] initAnalyticsTables 실패', { error: err.message }); }
+try { initFailoverTables(); } catch (err) { logger.warn('[Init] initFailoverTables 실패', { error: err.message }); }
+try { initAuditTables(); } catch (err) { logger.warn('[Init] initAuditTables 실패', { error: err.message }); }
+try { initDeliveryTables(); } catch (err) { logger.warn('[Init] initDeliveryTables 실패', { error: err.message }); }
+try { initCenterTables(); }  catch (err) { logger.warn('[Init] initCenterTables 실패', { error: err.message }); }
+try { initOmnichannelTables(); } catch (err) { logger.warn('[Init] initOmnichannelTables 실패', { error: err.message }); }
+try { initDigestTables(); }  catch (err) { logger.warn('[Init] initDigestTables 실패', { error: err.message }); }
+try { initVersionTables(); }    catch (err) { logger.warn('[Init] initVersionTables 실패', { error: err.message }); }
+try { initGdprTables(); }      catch (err) { logger.warn('[Init] initGdprTables 실패', { error: err.message }); }
+try { initSendTimeTables(); }  catch (err) { logger.warn('[Init] initSendTimeTables 실패', { error: err.message }); }
+try { initInboxTables(); }     catch (err) { logger.warn('[Init] initInboxTables 실패', { error: err.message }); }
+try { initPluginTables(); }         catch (err) { logger.warn('[Init] initPluginTables 실패', { error: err.message }); }
+try { initCustomMetricsTables(); }  catch (err) { logger.warn('[Init] initCustomMetricsTables 실패', { error: err.message }); }
+try { initCollabTables(); }          catch (err) { logger.warn('[Init] initCollabTables 실패', { error: err.message }); }
+try { initAiComposerTables(); }      catch (err) { logger.warn('[Init] initAiComposerTables 실패', { error: err.message }); }
+try { initStreamingTables(); }       catch (err) { logger.warn('[Init] initStreamingTables 실패', { error: err.message }); }
+try { initContactImportTables(); }   catch (err) { logger.warn('[Init] initContactImportTables 실패', { error: err.message }); }
+try { initGatewayTables(); }          catch (err) { logger.warn('[Init] initGatewayTables 실패', { error: err.message }); }
+try { initCampaignBuilderTables(); }  catch (err) { logger.warn('[Init] initCampaignBuilderTables 실패', { error: err.message }); }
+try { initCalendarTables(); }         catch (err) { logger.warn('[Init] initCalendarTables 실패', { error: err.message }); }
+try { initBillingV2Tables(); }        catch (err) { logger.warn('[Init] initBillingV2Tables 실패', { error: err.message }); }
+try { initRuleDslTables(); }          catch (err) { logger.warn('[Init] initRuleDslTables 실패', { error: err.message }); }
+try { initSimulatorTables(); }        catch (err) { logger.warn('[Init] initSimulatorTables 실패', { error: err.message }); }
+try { initWidgetTables(); }           catch (err) { logger.warn('[Init] initWidgetTables 실패', { error: err.message }); }
+try { initJourneyTables(); }          catch (err) { logger.warn('[Init] initJourneyTables 실패', { error: err.message }); }
+try { initAbAnalyticsTables(); }      catch (err) { logger.warn('[Init] initAbAnalyticsTables 실패', { error: err.message }); }
+try { initRateLimitV2Tables(); }     catch (err) { logger.warn('[Init] initRateLimitV2Tables 실패', { error: err.message }); }
+try { initFormBuilderTables(); }     catch (err) { logger.warn('[Init] initFormBuilderTables 실패', { error: err.message }); }
+try { initCenterV2Tables(); }        catch (err) { logger.warn('[Init] initCenterV2Tables 실패', { error: err.message }); }
+try { createDefaultForms(); }        catch (err) { logger.warn('[Init] createDefaultForms 실패', { error: err.message }); }
+try { initAdvExportTables(); }      catch (err) { logger.warn('[Init] initAdvExportTables 실패', { error: err.message }); }
+try { initMonitorTables(); }        catch (err) { logger.warn('[Init] initMonitorTables 실패', { error: err.message }); }
+try { initPredictionTables(); }      catch (err) { logger.warn('[Init] initPredictionTables 실패', { error: err.message }); }
+try { initSmartRetryTables(); }      catch (err) { logger.warn('[Init] initSmartRetryTables 실패', { error: err.message }); }
+try { initMarketplaceTables(); }    catch (err) { logger.warn('[Init] initMarketplaceTables 실패', { error: err.message }); }
+try { initDebuggerTables(); }       catch (err) { logger.warn('[Init] initDebuggerTables 실패', { error: err.message }); }
+try { initWorkspaceTables(); }      catch (err) { logger.warn('[Init] initWorkspaceTables 실패', { error: err.message }); }
+try { seedBuiltinMetrics(); }       catch (err) { logger.warn('[Init] seedBuiltinMetrics 실패', { error: err.message }); }
+try { initPipelineTables(); }  catch (err) { logger.warn('[Init] initPipelineTables 실패', { error: err.message }); }
+try { createSamplePlugin(); }  catch (err) { logger.warn('[Init] createSamplePlugin 실패', { error: err.message }); }
+try { initThreadTables(); }    catch (err) { logger.warn('[Init] initThreadTables 실패', { error: err.message }); }
+try { initSentimentTables(); } catch (err) { logger.warn('[Init] initSentimentTables 실패', { error: err.message }); }
+try { initSlaTables(); }       catch (err) { logger.warn('[Init] initSlaTables 실패', { error: err.message }); }
+try { initAdvScheduleTables(); } catch (err) { logger.warn('[Init] initAdvScheduleTables 실패', { error: err.message }); }
+try { initSegmentTables(); } catch (err) { logger.warn('[Init] initSegmentTables 실패', { error: err.message }); }
+try { initSendRulesTables(); }   catch (err) { logger.warn('[Init] initSendRulesTables 실패', { error: err.message }); }
+try { initRouterTables(); }  catch (err) { logger.warn('[Init] initRouterTables 실패', { error: err.message }); }
+try { initSearchTables(); }  catch (err) { logger.warn('[Search] 테이블 초기화 실패', { error: err.message }); }
+try { initBillingTables(); } catch (err) { logger.warn('[Init] initBillingTables 실패', { error: err.message }); }
+try { initPersonalizationTables(); } catch (err) { logger.warn('[Init] initPersonalizationTables 실패', { error: err.message }); }
+try { initFlowTables(); } catch (err) { logger.warn('[Init] initFlowTables 실패', { error: err.message }); }
+try { initQuotaTables(); } catch (err) { logger.warn('[Init] initQuotaTables 실패', { error: err.message }); }
+try { initRetryRuleTables(); } catch (err) { logger.warn('[Init] initRetryRuleTables 실패', { error: err.message }); }
 
 // ── 미들웨어
 app.use(express.json({ limit: '10mb' }));
@@ -292,6 +292,46 @@ app.use('/api/reports',   requireApiKey('admin'), reportRoutes);
 app.use('/api/queue',     queueRoutes);
 app.use('/api/metrics',   metricsRoutes);
 
+// ── v21~v33 라우트 (각 라우터가 내부에서 requireApiKey로 인증)
+app.use('/healthz',             healthzRoutes);
+// GraphQL: 플레이그라운드 HTML만 공개, 쿼리 엔드포인트는 admin 키 필요
+app.use('/api/graphql', (req, res, next) =>
+  (req.method === 'GET' && req.path === '/playground') ? next() : requireApiKey('admin')(req, res, next),
+  graphqlRoutes);
+app.use('/api/gdpr',            gdprRoutes);
+app.use('/api/sla',             slaRoutes);
+app.use('/api/send-time',       sendTimeRoutes);
+app.use('/api/sentiment',       sentimentRoutes);
+app.use('/api/inbox',           inboxRoutes);
+app.use('/api/threads',         threadRoutes);
+app.use('/api/plugins',         pluginRoutes);
+app.use('/api/pipeline',        pipelineRoutes);
+app.use('/api/custom-metrics',  customMetricsRoutes);
+app.use('/api/workspaces',      workspaceRoutes);
+app.use('/api/collab',          collabRoutes);
+app.use('/api/marketplace',     marketplaceRoutes);
+app.use('/api/webhook-debug',   webhookDebuggerRoutes);
+app.use('/api/ai-composer',     aiComposerRoutes);
+app.use('/api/prediction',      predictionRoutes);
+app.use('/api/smart-retry',     smartRetryRoutes);
+app.use('/api/streaming',       streamingRoutes);
+app.use('/api/adv-export',      advExportRouter);
+app.use('/api/sys-monitor',     sysMonitorRouter);
+app.use('/api/contact-import',  contactImportRoutes);
+app.use('/api/forms',           formsRouter);
+app.use('/api/ncv2',            notifV2Router);
+app.use('/api/gateway',         apiGatewayRoutes);
+app.use('/api/rl',              rateLimitV2Routes);
+app.use('/api/campaigns',       campaignBuilderRoutes);
+app.use('/api/journey',         journeyRouter);
+app.use('/api/ab-analytics',    abAnalyticsRouter);
+app.use('/api/calendar',        contentCalendarRoutes);
+app.use('/api/simulator',       simulatorRouter);
+app.use('/api/widgets',         widgetEngineRouter);
+app.use('/api/billing-v2',      billingV2Routes);
+app.use('/api/dsl',             ruleDslRouter);
+app.use('/api/openapi',         openApiRouter);
+
 // ── 정적 페이지
 app.get('/admin',   (req, res) => res.sendFile(path.join(__dirname, 'admin/dashboard.html')));
 app.get('/monitor', (req, res) => res.sendFile(path.join(__dirname, 'realtime/monitor.html')));
@@ -300,7 +340,7 @@ app.get('/monitor', (req, res) => res.sendFile(path.join(__dirname, 'realtime/mo
 app.get('/health', async (req, res) => {
   const redisOk = await isRedisAvailable().catch(() => false);
   res.json({
-    status: 'ok', version: '10.0.0', timestamp: new Date().toISOString(),
+    status: 'ok', version: '33.0.0', timestamp: new Date().toISOString(),
     redis: { available: redisOk },
     features: [
       'sms','email','kakao','templates','scheduled-jobs','blocklist',
@@ -353,8 +393,8 @@ try {
 } catch {}
 try { sseSvc.connectToEventBus(); } catch {}
 try { autoLoadPlugins(app); } catch (e) { logger.warn('[Plugin] 자동 로드 실패', { error: e.message }); }
-try { bridgeStreaming(); } catch {}
-try { connectJourney(); } catch {}
+try { bridgeStreaming(); } catch (err) { logger.warn('[Init] bridgeStreaming 실패', { error: err.message }); }
+try { connectJourney(); } catch (err) { logger.warn('[Init] connectJourney 실패', { error: err.message }); }
 try { startMonitor(60000); } catch {}
 
 if (process.env.NODE_ENV !== 'test') {
@@ -377,7 +417,7 @@ if (process.env.NODE_ENV !== 'test') {
     logger.info(`[${sig}] 종료`);
     scheduler.stop();
     const { closeAllQueues } = require('./queue/queueConfig');
-    await closeAllQueues();
+    try { await closeAllQueues(); } catch (err) { logger.warn('[Queue] 종료 중 오류 (무시)', { error: err.message }); }
     httpServer.close(() => process.exit(0));
   };
   process.on('SIGTERM', () => shutdown('SIGTERM'));

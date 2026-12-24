@@ -1,8 +1,32 @@
 {
   "name": "notification-server",
-  "version": "10.0.0",
-  "description": "SMS·Email·KakaoTalk 통합 발송 API 서버 (v10 - Contacts + AB Test + Full Tests)",
+  "version": "33.0.0",
+  "description": "SMS·이메일·카카오 알림톡 통합 발송 API 서버 (Node.js + Express + SQLite)",
   "main": "src/index.js",
+  "license": "MIT",
+  "author": "Song Chang-gi <chgsong@naver.com>",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/changgi/notification-server.git"
+  },
+  "bugs": {
+    "url": "https://github.com/changgi/notification-server/issues"
+  },
+  "homepage": "https://github.com/changgi/notification-server#readme",
+  "keywords": [
+    "notification",
+    "sms",
+    "email",
+    "kakao",
+    "alimtalk",
+    "express",
+    "sqlite",
+    "bull",
+    "naver-sens"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
   "scripts": {
     "start": "node src/index.js",
     "dev": "nodemon src/index.js",
@@ -11,7 +35,10 @@
     "test": "jest --runInBand --forceExit",
     "test:coverage": "jest --coverage --forceExit",
     "test:ci": "jest --runInBand --forceExit --ci --coverage --reporters=default --reporters=jest-junit",
-    "admin": "node cli/notif-admin.js"
+    "admin": "node cli/notif-admin.js",
+    "check": "node scripts/check-syntax.js",
+    "test:stable": "jest --runInBand --forceExit tests/blocklistService.test.js tests/i18nService.test.js tests/tenantService.test.js tests/trackingService.test.js tests/templateEngine.test.js",
+    "smoke": "node scripts/smoke.js"
   },
   "dependencies": {
     "@aws-sdk/client-ses": "^3.478.0",
@@ -60,7 +87,9 @@
     "coverageReporters": [
       "text",
       "lcov",
-      "html"
+      "html",
+      "json",
+      "json-summary"
     ],
     "testTimeout": 30000
   }

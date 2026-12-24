@@ -4,9 +4,7 @@ const path = require('path');
 const fs = require('fs');
 const logger = require('../utils/logger');
 
-const DB_DIR = path.join(__dirname, '../../data');
-const DB_PATH = path.join(DB_DIR, 'notifications.db');
-if (!fs.existsSync(DB_DIR)) fs.mkdirSync(DB_DIR, { recursive: true });
+const DB_PATH = require('./dbPath');   // DB_PATH 환경 변수 또는 ./data/notifications.db
 
 const db = new Database(DB_PATH);
 db.pragma('journal_mode = WAL');

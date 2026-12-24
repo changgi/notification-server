@@ -18,8 +18,12 @@ beforeAll(async () => {
   if (fs.existsSync(TEST_DB)) fs.unlinkSync(TEST_DB);
   app = require('../src/index');
   // API Key 생성
-  const res = await request(app).post('/api/keys').send({ name: 'v25-test', role: 'admin' });
-  apiKey = res.body?.data?.key || 'test-key';
+  // 키 발급은 admin 인증이 필요하므로 마스터 키로 발급받는다 (응답 필드: data.rawKey)
+  const masterKey = process.env.MASTER_API_KEY || 'dev-master-key-change-in-production';
+  const res = await request(app).post('/api/keys')
+    .set({ Authorization: `Bearer ${masterKey}` })
+    .send({ name: 'v25-test', scopes: ['all'] });
+  apiKey = res.body?.data?.rawKey || masterKey;
 }, 30_000);
 
 afterAll(() => {

@@ -6,7 +6,7 @@ const Database = require('better-sqlite3');
 const path     = require('path');
 const logger   = require('../utils/logger');
 
-const DB_PATH = path.join(__dirname, '../../data/notifications.db');
+const DB_PATH = require('../db/dbPath');
 const getDb   = () => new Database(DB_PATH);
 
 // ── 내장 위젯 타입 ────────────────────────────────────────────────
@@ -53,7 +53,7 @@ const DATA_SOURCES = {
   },
 
   channel_breakdown: (db, tenantId) =>
-    db.prepare("SELECT channel AS label, COUNT(*) AS value FROM send_logs WHERE tenant_id=? AND DATE(created_at)=DATE('now') GROUP BY channel").all(tenantId),
+    db.prepare("SELECT type AS label, COUNT(*) AS value FROM send_logs WHERE tenant_id=? AND DATE(created_at)=DATE('now') GROUP BY type").all(tenantId),
 
   top_templates: (db, tenantId) => {
     try {

@@ -7,7 +7,7 @@ const path     = require('path');
 const fs       = require('fs');
 const logger   = require('../utils/logger');
 
-const DB_PATH    = path.join(__dirname, '../../data/notifications.db');
+const DB_PATH    = require('../db/dbPath');
 const EXPORT_DIR = path.join(__dirname, '../../exports');
 const getDb      = () => new Database(DB_PATH);
 
@@ -70,11 +70,11 @@ const REPORT_QUERIES = {
       const { from, to, channel, status } = filters || {};
       const conds  = ['tenant_id=?'];
       const params = [tenantId];
-      if (channel) { conds.push('channel=?'); params.push(channel.toUpperCase()); }
+      if (channel) { conds.push('type=?'); params.push(channel.toUpperCase()); }
       if (status)  { conds.push('status=?');  params.push(status); }
       if (from)    { conds.push('created_at >= ?'); params.push(from); }
       if (to)      { conds.push('created_at <= ?'); params.push(to); }
-      return { sql: `SELECT id, channel, recipient, subject, status, provider, created_at FROM send_logs WHERE ${conds.join(' AND ')} ORDER BY created_at DESC LIMIT 100000`, params };
+      return { sql: `SELECT id, type AS channel, recipient, subject, status, provider, created_at FROM send_logs WHERE ${conds.join(' AND ')} ORDER BY created_at DESC LIMIT 100000`, params };
     },
   },
   analytics: {

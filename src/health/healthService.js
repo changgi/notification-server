@@ -6,7 +6,7 @@ const fs     = require('fs');
 const path   = require('path');
 const logger = require('../utils/logger');
 
-const DB_PATH   = path.join(__dirname, '../../data/notifications.db');
+const DB_PATH   = require('../db/dbPath');
 const START_TIME = Date.now();
 
 // ── 개별 체크 함수 ─────────────────────────────────────────────────

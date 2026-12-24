@@ -5,7 +5,7 @@ const Database = require('better-sqlite3');
 const path     = require('path');
 const logger   = require('../utils/logger');
 
-const DB_PATH = path.join(__dirname, '../../data/notifications.db');
+const DB_PATH = require('../db/dbPath');
 function getDb() { return new Database(DB_PATH); }
 function tryParse(str, fb = {}) { try { return JSON.parse(str); } catch { return fb; } }
 

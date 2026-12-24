@@ -7,7 +7,7 @@ const Database = require('better-sqlite3');
 const path     = require('path');
 const logger   = require('../utils/logger');
 
-const DB_PATH = path.join(__dirname, '../../data/notifications.db');
+const DB_PATH = require('../db/dbPath');
 const getDb   = () => new Database(DB_PATH);
 
 // 인메모리 롤링 윈도우 (최근 60분, 분 단위)
@@ -75,7 +75,7 @@ function collectMetrics() {
   const usedMem   = totalMem - freeMem;
 
   // DB 크기
-  const dbPath = path.join(__dirname, '../../data/notifications.db');
+  const dbPath = require('../db/dbPath');
   let dbSizeMb = 0;
   try {
     const { statSync } = require('fs');

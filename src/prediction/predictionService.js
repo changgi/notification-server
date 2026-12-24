@@ -7,7 +7,7 @@ const Database = require('better-sqlite3');
 const path     = require('path');
 const logger   = require('../utils/logger');
 
-const DB_PATH = path.join(__dirname, '../../data/notifications.db');
+const DB_PATH = require('../db/dbPath');
 const getDb   = () => new Database(DB_PATH);
 
 // ── 테이블 초기화 ──────────────────────────────────────────────────
@@ -225,7 +225,7 @@ function getSegment(tenantId = 'default', segmentLabel, { channel, limit = 500 }
 function runBulkPrediction(tenantId = 'default', channel = 'EMAIL') {
   const db = getDb();
   const recipients = db.prepare(`
-    SELECT DISTINCT recipient FROM send_logs WHERE tenant_id=? AND channel=?
+    SELECT DISTINCT recipient FROM send_logs WHERE tenant_id=? AND type=?
     ORDER BY created_at DESC LIMIT 5000
   `).all(tenantId, channel.toUpperCase()).map(r => r.recipient);
   db.close();
