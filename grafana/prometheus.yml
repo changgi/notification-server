@@ -1,0 +1,28 @@
+# grafana/prometheus.yml
+# Prometheus 설정 파일
+# docker compose -f docker-compose.monitoring.yml up -d 로 실행
+
+global:
+  scrape_interval:     15s
+  evaluation_interval: 15s
+  external_labels:
+    monitor: 'notification-server'
+
+scrape_configs:
+  - job_name: 'notification-server'
+    static_configs:
+      - targets: ['notification-server:3000']
+    metrics_path: /metrics
+    # METRICS_AUTH_TOKEN 설정 시 활성화
+    # authorization:
+    #   credentials: 'your-metrics-token'
+    scrape_interval: 15s
+    scrape_timeout:  10s
+
+  - job_name: 'redis'
+    static_configs:
+      - targets: ['redis-exporter:9121']
+
+  - job_name: 'node-exporter'
+    static_configs:
+      - targets: ['node-exporter:9100']

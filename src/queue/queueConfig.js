@@ -1,0 +1,103 @@
+// src/queue/queueConfig.js
+const Bull   = require('bull');
+const Redis  = require('ioredis');
+const logger = require('../utils/logger');
+
+// ── Redis 연결 설정 ─────────────────────────────
+const REDIS_URL = process.env.REDIS_URL || 'redis://localhost:6379';
+
+// Bull 용 Redis 연결 옵션 (3개 연결: client, subscriber, bclient)
+function makeRedisOpts() {
+  if (REDIS_URL.startsWith('rediss://')) {
+    return { url: REDIS_URL, tls: {} };
+  }
+  return { url: REDIS_URL };
+}
+
+// 헬스체크용 단일 Redis 클라이언트
+let redisClient = null;
+function getRedisClient() {
+  if (!redisClient) {
+    redisClient = new Redis(REDIS_URL, {
+      maxRetriesPerRequest: 3,
+      lazyConnect: true,
+      enableOfflineQueue: false,
+    });
+    redisClient.on('error', err => logger.error('[Redis] 연결 오류', { error: err.message }));
+    redisClient.on('connect', () => logger.info('[Redis] 연결 성공'));
+    redisClient.on('close', () => logger.warn('[Redis] 연결 종료'));
+  }
+  return redisClient;
+}
+
+// ── Redis 사용 가능 여부 ────────────────────────
+let _redisAvailable = null;
+async function isRedisAvailable() {
+  if (_redisAvailable !== null) return _redisAvailable;
+  try {
+    const client = getRedisClient();
+    await client.connect();
+    await client.ping();
+    _redisAvailable = true;
+    logger.info('[Queue] Redis 사용 가능 - Bull Queue 모드 활성화');
+  } catch {
+    _redisAvailable = false;
+    logger.warn('[Queue] Redis 없음 - 인메모리 폴백 모드로 동작');
+  }
+  return _redisAvailable;
+}
+
+// ── Bull Queue 팩토리 ───────────────────────────
+const queues = {};
+
+function createQueue(name, opts = {}) {
+  if (queues[name]) return queues[name];
+
+  const queue = new Bull(name, {
+    redis: makeRedisOpts(),
+    defaultJobOptions: {
+      attempts:    3,
+      backoff:     { type: 'exponential', delay: 5000 },   // 5s → 10s → 20s
+      removeOnComplete: { count: 500 },   // 성공 최근 500개 유지
+      removeOnFail:     { count: 200 },   // 실패 최근 200개 유지
+      timeout:     30000,                 // 30초 타임아웃
+      ...opts,
+    },
+  });
+
+  queue.on('error',   err  => logger.error(`[Queue:${name}] 에러`, { error: err.message }));
+  queue.on('stalled', job  => logger.warn(`[Queue:${name}] Stall`, { jobId: job.id }));
+  queue.on('failed',  (job, err) => logger.error(`[Queue:${name}] 실패`, { jobId: job.id, error: err.message, attemptsMade: job.attemptsMade }));
+  queue.on('completed',(job, result) => logger.info(`[Queue:${name}] 완료`, { jobId: job.id }));
+
+  queues[name] = queue;
+  return queue;
+}
+
+// ── 큐 이름 상수 ────────────────────────────────
+const QUEUE_NAMES = {
+  SMS:    'notification:sms',
+  EMAIL:  'notification:email',
+  KAKAO:  'notification:kakao',
+  REPORT: 'notification:report',
+};
+
+// ── 큐 인스턴스 (지연 초기화) ──────────────────
+function getSmsQueue()    { return createQueue(QUEUE_NAMES.SMS); }
+function getEmailQueue()  { return createQueue(QUEUE_NAMES.EMAIL); }
+function getKakaoQueue()  { return createQueue(QUEUE_NAMES.KAKAO); }
+function getReportQueue() { return createQueue(QUEUE_NAMES.REPORT,  { defaultJobOptions: { attempts: 2 } }); }
+
+// ── Graceful Shutdown ────────────────────────────
+async function closeAllQueues() {
+  const all = Object.values(queues);
+  await Promise.all(all.map(q => q.close()));
+  if (redisClient) await redisClient.quit();
+  logger.info('[Queue] 모든 큐 종료 완료');
+}
+
+module.exports = {
+  getRedisClient, isRedisAvailable,
+  getSmsQueue, getEmailQueue, getKakaoQueue, getReportQueue,
+  QUEUE_NAMES, closeAllQueues,
+};

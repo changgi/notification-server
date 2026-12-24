@@ -1,0 +1,41 @@
+# .github/labeler.yml
+# PR 파일 변경에 따라 자동으로 라벨 추가
+
+'feature:sms':
+  - src/services/smsService.js
+  - src/routes/sms.js
+  - src/kakao/**
+
+'feature:email':
+  - src/services/emailService.js
+  - src/routes/email.js
+
+'feature:queue':
+  - src/queue/**
+
+'feature:i18n':
+  - src/i18n/**
+  - src/routes/i18n.js
+
+'area:infra':
+  - Dockerfile
+  - docker-compose.yml
+  - nginx/**
+  - .github/**
+
+'area:auth':
+  - src/auth/**
+
+'area:database':
+  - src/db/**
+
+'area:tests':
+  - tests/**
+
+'area:docs':
+  - '**/*.md'
+  - src/swagger/**
+
+'dependencies':
+  - package.json
+  - package-lock.json

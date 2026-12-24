@@ -1,0 +1,11 @@
+# 줄바꿈을 LF로 통일 (Windows에서 받아도 셸 스크립트·Docker가 깨지지 않게)
+* text=auto eol=lf
+*.sh  text eol=lf
+*.bat text eol=crlf
+*.png binary
+*.jpg binary
+*.ico binary
+*.db  binary
+# GitHub 언어 통계에서 단일 파일 대시보드 제외
+src/admin/dashboard.html linguist-vendored
+PROJECT_OVERVIEW.html    linguist-documentation

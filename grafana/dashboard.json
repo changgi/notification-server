@@ -1,0 +1,209 @@
+{
+  "__inputs": [
+    { "name": "DS_PROMETHEUS", "label": "Prometheus", "type": "datasource", "pluginId": "prometheus" }
+  ],
+  "__requires": [
+    { "type": "grafana", "id": "grafana", "name": "Grafana", "version": "10.0.0" },
+    { "type": "datasource", "id": "prometheus", "name": "Prometheus", "version": "1.0.0" }
+  ],
+  "title": "📨 Notification Server",
+  "uid": "notification-server-v8",
+  "schemaVersion": 38,
+  "version": 1,
+  "refresh": "30s",
+  "time": { "from": "now-3h", "to": "now" },
+  "tags": ["notification", "sms", "email", "kakao"],
+  "templating": {
+    "list": [
+      {
+        "name": "type",
+        "type": "custom",
+        "label": "발송 유형",
+        "options": [
+          { "text": "전체", "value": "" },
+          { "text": "SMS", "value": "SMS" },
+          { "text": "EMAIL", "value": "EMAIL" },
+          { "text": "KAKAO", "value": "KAKAO" }
+        ],
+        "current": { "text": "전체", "value": "" }
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1, "gridPos": { "x": 0, "y": 0, "w": 4, "h": 4 },
+      "title": "총 발송 (오늘)",
+      "type": "stat",
+      "options": { "colorMode": "background", "graphMode": "area" },
+      "targets": [{
+        "expr": "sum(increase(notification_send_total[24h]))",
+        "legendFormat": "총 발송"
+      }],
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "thresholds" },
+          "thresholds": { "steps": [
+            { "color": "blue",  "value": null },
+            { "color": "green", "value": 100 }
+          ]},
+          "unit": "short"
+        }
+      }
+    },
+    {
+      "id": 2, "gridPos": { "x": 4, "y": 0, "w": 4, "h": 4 },
+      "title": "성공률",
+      "type": "stat",
+      "targets": [{
+        "expr": "sum(increase(notification_send_total{status='success'}[1h])) / sum(increase(notification_send_total[1h])) * 100",
+        "legendFormat": "성공률 %"
+      }],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "thresholds": { "steps": [
+            { "color": "red",    "value": null },
+            { "color": "yellow", "value": 90 },
+            { "color": "green",  "value": 98 }
+          ]}
+        }
+      }
+    },
+    {
+      "id": 3, "gridPos": { "x": 8, "y": 0, "w": 4, "h": 4 },
+      "title": "실패 건수 (1h)",
+      "type": "stat",
+      "targets": [{
+        "expr": "sum(increase(notification_send_total{status='failed'}[1h]))",
+        "legendFormat": "실패"
+      }],
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "thresholds" },
+          "thresholds": { "steps": [
+            { "color": "green", "value": null },
+            { "color": "yellow","value": 5 },
+            { "color": "red",   "value": 20 }
+          ]}
+        }
+      }
+    },
+    {
+      "id": 4, "gridPos": { "x": 12, "y": 0, "w": 4, "h": 4 },
+      "title": "예약 대기",
+      "type": "stat",
+      "targets": [{
+        "expr": "notification_scheduled_pending",
+        "legendFormat": "대기 건수"
+      }],
+      "fieldConfig": { "defaults": { "unit": "short" } }
+    },
+    {
+      "id": 5, "gridPos": { "x": 16, "y": 0, "w": 4, "h": 4 },
+      "title": "API 응답시간 P95",
+      "type": "stat",
+      "targets": [{
+        "expr": "histogram_quantile(0.95, sum(rate(notification_http_request_duration_seconds_bucket[5m])) by (le))",
+        "legendFormat": "P95"
+      }],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "thresholds": { "steps": [
+            { "color": "green",  "value": null },
+            { "color": "yellow", "value": 0.5 },
+            { "color": "red",    "value": 1 }
+          ]}
+        }
+      }
+    },
+    {
+      "id": 6, "gridPos": { "x": 20, "y": 0, "w": 4, "h": 4 },
+      "title": "수신거부 총 건수",
+      "type": "stat",
+      "targets": [{
+        "expr": "sum(notification_blocklist_total)",
+        "legendFormat": "수신거부"
+      }],
+      "fieldConfig": { "defaults": { "unit": "short" } }
+    },
+    {
+      "id": 10, "gridPos": { "x": 0, "y": 4, "w": 12, "h": 8 },
+      "title": "발송 처리량 (유형별 · 분당)",
+      "type": "timeseries",
+      "targets": [
+        { "expr": "sum(rate(notification_send_total{status='success'}[2m])) by (type) * 60", "legendFormat": "{{type}} 성공" },
+        { "expr": "sum(rate(notification_send_total{status='failed'}[2m])) by (type) * 60",  "legendFormat": "{{type}} 실패" }
+      ],
+      "fieldConfig": {
+        "defaults": { "unit": "short", "custom": { "lineWidth": 2 } },
+        "overrides": [
+          { "matcher": { "id": "byRegexp", "options": ".*실패" }, "properties": [{ "id": "color", "value": { "fixedColor": "red", "mode": "fixed" } }] }
+        ]
+      }
+    },
+    {
+      "id": 11, "gridPos": { "x": 12, "y": 4, "w": 12, "h": 8 },
+      "title": "HTTP 요청 처리 시간 분포",
+      "type": "heatmap",
+      "targets": [{
+        "expr": "sum(rate(notification_http_request_duration_seconds_bucket[1m])) by (le)",
+        "legendFormat": "{{le}}",
+        "format": "heatmap"
+      }],
+      "options": { "color": { "scheme": "Oranges" } }
+    },
+    {
+      "id": 20, "gridPos": { "x": 0, "y": 12, "w": 8, "h": 8 },
+      "title": "Provider별 발송 비율 (1h)",
+      "type": "piechart",
+      "targets": [{
+        "expr": "sum(increase(notification_send_total[1h])) by (provider)",
+        "legendFormat": "{{provider}}"
+      }],
+      "options": { "pieType": "donut" }
+    },
+    {
+      "id": 21, "gridPos": { "x": 8, "y": 12, "w": 8, "h": 8 },
+      "title": "발송 소요시간 히스토그램 (P50/P90/P99)",
+      "type": "timeseries",
+      "targets": [
+        { "expr": "histogram_quantile(0.50, sum(rate(notification_send_duration_seconds_bucket[5m])) by (le, type))", "legendFormat": "{{type}} P50" },
+        { "expr": "histogram_quantile(0.90, sum(rate(notification_send_duration_seconds_bucket[5m])) by (le, type))", "legendFormat": "{{type}} P90" },
+        { "expr": "histogram_quantile(0.99, sum(rate(notification_send_duration_seconds_bucket[5m])) by (le, type))", "legendFormat": "{{type}} P99" }
+      ],
+      "fieldConfig": { "defaults": { "unit": "s" } }
+    },
+    {
+      "id": 22, "gridPos": { "x": 16, "y": 12, "w": 8, "h": 8 },
+      "title": "Node.js 메모리 사용량",
+      "type": "timeseries",
+      "targets": [
+        { "expr": "notification_nodejs_heap_size_used_bytes", "legendFormat": "Heap 사용" },
+        { "expr": "notification_nodejs_heap_size_total_bytes","legendFormat": "Heap 전체" },
+        { "expr": "notification_process_resident_memory_bytes","legendFormat": "RSS" }
+      ],
+      "fieldConfig": { "defaults": { "unit": "bytes" } }
+    },
+    {
+      "id": 30, "gridPos": { "x": 0, "y": 20, "w": 24, "h": 6 },
+      "title": "발송 실패율 추이 (유형별)",
+      "type": "timeseries",
+      "targets": [
+        { "expr": "notification_failure_rate", "legendFormat": "{{type}} 실패율" }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "min": 0, "max": 1,
+          "thresholds": { "steps": [
+            { "color": "green",  "value": null },
+            { "color": "yellow", "value": 0.05 },
+            { "color": "red",    "value": 0.1 }
+          ]},
+          "custom": { "lineWidth": 2, "fillOpacity": 20 }
+        }
+      }
+    }
+  ]
+}

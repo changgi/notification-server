@@ -1,0 +1,148 @@
+// src/services/emailService.js (v5 - 첨부파일 지원)
+const nodemailer = require('nodemailer');
+const sgMail     = require('@sendgrid/mail');
+const fs         = require('fs');
+const path       = require('path');
+const { SESClient, SendRawEmailCommand } = require('@aws-sdk/client-ses');
+const logger     = require('../utils/logger');
+let _eventBus;
+const getEventBus = () => _eventBus || (_eventBus = require('../eventbus/eventBus'));
+
+// ── 공통 ──────────────────────────────────────
+function normalizeRecipients(to) {
+  return Array.isArray(to) ? to : [to];
+}
+
+/** multer 파일 배열 → nodemailer attachments 형식 */
+function buildAttachments(files = []) {
+  return files.map(f => ({
+    filename: Buffer.from(f.originalname, 'latin1').toString('utf8'), // 한글 파일명
+    path: f.path,
+    contentType: f.mimetype,
+  }));
+}
+
+// ── SMTP ──────────────────────────────────────
+let smtpTransporter = null;
+function getSmtpTransporter() {
+  if (!smtpTransporter) {
+    smtpTransporter = nodemailer.createTransport({
+      host: process.env.SMTP_HOST,
+      port: Number(process.env.SMTP_PORT) || 587,
+      secure: process.env.SMTP_SECURE === 'true',
+      auth: { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS },
+      tls: { rejectUnauthorized: false },
+    });
+  }
+  return smtpTransporter;
+}
+
+async function sendViaSMTP({ to, subject, html, text, cc, bcc, files = [] }) {
+  const transporter = getSmtpTransporter();
+  const recipients  = normalizeRecipients(to);
+  const info = await transporter.sendMail({
+    from:        `"${process.env.SMTP_FROM_NAME}" <${process.env.SMTP_FROM_EMAIL}>`,
+    to:          recipients.join(', '),
+    subject,
+    ...(html  ? { html  } : {}),
+    ...(text  ? { text  } : {}),
+    ...(cc    ? { cc:  normalizeRecipients(cc).join(', ')  } : {}),
+    ...(bcc   ? { bcc: normalizeRecipients(bcc).join(', ') } : {}),
+    attachments: buildAttachments(files),
+  });
+  getEventBus().publish('send.success', { channel: 'EMAIL', recipient: params?.to });
+  logger.info('SMTP 발송 성공', { messageId: info.messageId, attachments: files.length });
+  return { provider: 'smtp', messageId: info.messageId, accepted: info.accepted, rejected: info.rejected };
+}
+
+// ── SendGrid ──────────────────────────────────
+async function sendViaSendGrid({ to, subject, html, text, cc, bcc, files = [] }) {
+  sgMail.setApiKey(process.env.SENDGRID_API_KEY);
+  const recipients = normalizeRecipients(to);
+
+  const msg = {
+    from: { email: process.env.SENDGRID_FROM_EMAIL, name: process.env.SENDGRID_FROM_NAME },
+    to: recipients, subject,
+    ...(html ? { html } : {}),
+    ...(text ? { text } : {}),
+    ...(cc   ? { cc:  normalizeRecipients(cc)  } : {}),
+    ...(bcc  ? { bcc: normalizeRecipients(bcc) } : {}),
+  };
+
+  // SendGrid 첨부파일: base64
+  if (files.length > 0) {
+    msg.attachments = files.map(f => ({
+      content:     fs.readFileSync(f.path).toString('base64'),
+      filename:    f.originalname,
+      type:        f.mimetype,
+      disposition: 'attachment',
+    }));
+  }
+
+  const [response] = await sgMail.send(msg);
+  getEventBus().publish('send.success', { channel: 'EMAIL', recipient: params?.to });
+  logger.info('SendGrid 발송 성공', { statusCode: response.statusCode });
+  return {
+    provider: 'sendgrid',
+    statusCode: response.statusCode,
+    messageId: response.headers['x-message-id'],
+  };
+}
+
+// ── AWS SES (Raw MIME - 첨부파일 지원) ────────
+let sesClient = null;
+function getSesClient() {
+  if (!sesClient) {
+    sesClient = new SESClient({
+      region: process.env.AWS_REGION || 'ap-northeast-2',
+      credentials: {
+        accessKeyId: process.env.AWS_ACCESS_KEY_ID,
+        secretAccessKey: process.env.AWS_SECRET_ACCESS_KEY,
+      },
+    });
+  }
+  return sesClient;
+}
+
+async function sendViaSES({ to, subject, html, text, cc, bcc, files = [] }) {
+  // 첨부파일 없으면 nodemailer로 Raw MIME 생성 후 SES로 전송
+  const recipients = normalizeRecipients(to);
+  const transporter = nodemailer.createTransport({ SES: { ses: getSesClient(), aws: require('@aws-sdk/client-ses') } });
+
+  const info = await transporter.sendMail({
+    from: `"${process.env.AWS_SES_FROM_NAME}" <${process.env.AWS_SES_FROM_EMAIL}>`,
+    to: recipients.join(', '),
+    subject,
+    ...(html ? { html } : {}),
+    ...(text ? { text } : {}),
+    ...(cc   ? { cc:  normalizeRecipients(cc).join(', ')  } : {}),
+    ...(bcc  ? { bcc: normalizeRecipients(bcc).join(', ') } : {}),
+    attachments: buildAttachments(files),
+  });
+  getEventBus().publish('send.success', { channel: 'EMAIL', recipient: params?.to });
+  logger.info('AWS SES 발송 성공', { messageId: info.messageId });
+  return { provider: 'ses', messageId: info.messageId };
+}
+
+// ── 통합 발송 ─────────────────────────────────
+async function sendEmail({ provider = 'smtp', ...params }) {
+  switch (provider) {
+    case 'smtp':     return sendViaSMTP(params);
+    case 'sendgrid': return sendViaSendGrid(params);
+    case 'ses':      return sendViaSES(params);
+    default: throw new Error(`지원하지 않는 provider: ${provider}`);
+  }
+}
+
+async function sendEmailMultiProvider({ providers = ['smtp'], ...params }) {
+  const results = await Promise.allSettled(
+    providers.map(provider => sendEmail({ provider, ...params }))
+  );
+  return results.map((r, i) => ({
+    provider: providers[i],
+    status: r.status,
+    ...(r.status === 'fulfilled' ? { data: r.value } : { error: r.reason?.message }),
+  }));
+}
+
+module.exports = { sendEmail, sendEmailMultiProvider, sendViaSMTP, sendViaSendGrid, sendViaSES };

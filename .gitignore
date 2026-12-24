@@ -1,0 +1,130 @@
+# ─────────────────────────────────────────
+# Node.js
+# ─────────────────────────────────────────
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+lerna-debug.log*
+.pnpm-debug.log*
+
+# ─────────────────────────────────────────
+# 환경 변수 / 비밀 정보
+# ─────────────────────────────────────────
+.env
+.env.local
+.env.*.local
+.env.production
+.env.development
+*.key
+*.pem
+secrets/
+credentials.json
+
+# ─────────────────────────────────────────
+# 데이터 / 로그 / 캐시
+# ─────────────────────────────────────────
+data/
+logs/
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite-journal
+*.log
+coverage/
+.nyc_output/
+.jest-cache/
+.cache/
+
+# ─────────────────────────────────────────
+# 내보내기 / 임시 파일
+# ─────────────────────────────────────────
+exports/*.csv
+exports/*.xlsx
+exports/*.json
+exports/*.pdf
+!exports/.gitkeep
+uploads/
+tmp/
+temp/
+*.tmp
+*.bak
+
+# ─────────────────────────────────────────
+# 빌드 결과
+# ─────────────────────────────────────────
+dist/
+build/
+out/
+*.tsbuildinfo
+
+junit.xml
+
+# ─────────────────────────────────────────
+# 테스트 결과
+# ─────────────────────────────────────────
+test-results/
+playwright-report/
+e2e-results/
+
+# ─────────────────────────────────────────
+# 에디터 / IDE
+# ─────────────────────────────────────────
+.vscode/
+!.vscode/settings.json.example
+!.vscode/extensions.json
+.idea/
+*.swp
+*.swo
+*~
+.project
+.classpath
+.settings/
+
+# ─────────────────────────────────────────
+# OS 생성 파일
+# ─────────────────────────────────────────
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+Thumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+
+# ─────────────────────────────────────────
+# Docker 볼륨
+# ─────────────────────────────────────────
+.docker/
+docker-data/
+
+# ─────────────────────────────────────────
+# Grafana / Prometheus 데이터
+# ─────────────────────────────────────────
+grafana/data/
+prometheus/data/
+
+# ─────────────────────────────────────────
+# 플러그인 (빌드 결과만 포함)
+# ─────────────────────────────────────────
+plugins/*/node_modules/
+plugins/*/dist/
+
+# ─────────────────────────────────────────
+# 백업 / 아카이브
+# ─────────────────────────────────────────
+backups/
+*.zip
+*.tar
+*.tar.gz
+*.rar
+
+# ─────────────────────────────────────────
+# Claude / AI 작업 파일
+# ─────────────────────────────────────────
+.claude/
+CLAUDE.local.md

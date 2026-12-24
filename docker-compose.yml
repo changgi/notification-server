@@ -1,0 +1,138 @@
+version: '3.9'
+
+services:
+  notification-server:
+    build: .
+    container_name: notification-server
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    volumes:
+      - ./data:/app/data
+      - ./logs:/app/logs
+    environment:
+      NODE_ENV:        production
+      PORT:            3000
+      REDIS_URL:       redis://redis:6379
+      MASTER_API_KEY:  ${MASTER_API_KEY}
+      NAVER_ACCESS_KEY:    ${NAVER_ACCESS_KEY}
+      NAVER_SECRET_KEY:    ${NAVER_SECRET_KEY}
+      NAVER_SERVICE_ID:    ${NAVER_SERVICE_ID}
+      NAVER_SENDER_PHONE:  ${NAVER_SENDER_PHONE}
+      SMTP_HOST:       ${SMTP_HOST}
+      SMTP_PORT:       ${SMTP_PORT:-587}
+      SMTP_SECURE:     ${SMTP_SECURE:-false}
+      SMTP_USER:       ${SMTP_USER}
+      SMTP_PASS:       ${SMTP_PASS}
+      SMTP_FROM_NAME:  ${SMTP_FROM_NAME}
+      SMTP_FROM_EMAIL: ${SMTP_FROM_EMAIL}
+      SENDGRID_API_KEY:    ${SENDGRID_API_KEY}
+      SENDGRID_FROM_EMAIL: ${SENDGRID_FROM_EMAIL}
+      SENDGRID_FROM_NAME:  ${SENDGRID_FROM_NAME}
+      AWS_REGION:            ${AWS_REGION:-ap-northeast-2}
+      AWS_ACCESS_KEY_ID:     ${AWS_ACCESS_KEY_ID}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY}
+      AWS_SES_FROM_EMAIL:    ${AWS_SES_FROM_EMAIL}
+      KAKAO_API_KEY:    ${KAKAO_API_KEY}
+      KAKAO_USER_ID:    ${KAKAO_USER_ID}
+      KAKAO_SENDER_KEY: ${KAKAO_SENDER_KEY}
+      KAKAO_SENDER_PHONE: ${KAKAO_SENDER_PHONE}
+      ALERT_SLACK_WEBHOOK:  ${ALERT_SLACK_WEBHOOK}
+      ALERT_EMAIL:          ${ALERT_EMAIL}
+      ALERT_FAIL_THRESHOLD: ${ALERT_FAIL_THRESHOLD:-5}
+      REPORT_EMAIL: ${REPORT_EMAIL}
+      QUEUE_CONCURRENCY: ${QUEUE_CONCURRENCY:-5}
+    depends_on:
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:3000/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+    logging:
+      driver: json-file
+      options:
+        max-size: "50m"
+        max-file: "5"
+
+  # ── Bull Queue Worker (별도 스케일 가능) ──
+  worker:
+    build: .
+    container_name: notification-worker
+    restart: unless-stopped
+    command: node src/queue/worker.js
+    volumes:
+      - ./data:/app/data
+      - ./logs:/app/logs
+    environment:
+      NODE_ENV:        production
+      REDIS_URL:       redis://redis:6379
+      QUEUE_CONCURRENCY: ${QUEUE_CONCURRENCY:-5}
+      NAVER_ACCESS_KEY: ${NAVER_ACCESS_KEY}
+      NAVER_SECRET_KEY: ${NAVER_SECRET_KEY}
+      NAVER_SERVICE_ID: ${NAVER_SERVICE_ID}
+      NAVER_SENDER_PHONE: ${NAVER_SENDER_PHONE}
+      SMTP_HOST:       ${SMTP_HOST}
+      SMTP_PORT:       ${SMTP_PORT:-587}
+      SMTP_USER:       ${SMTP_USER}
+      SMTP_PASS:       ${SMTP_PASS}
+      SMTP_FROM_NAME:  ${SMTP_FROM_NAME}
+      SMTP_FROM_EMAIL: ${SMTP_FROM_EMAIL}
+      SENDGRID_API_KEY: ${SENDGRID_API_KEY}
+      AWS_REGION:       ${AWS_REGION:-ap-northeast-2}
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY}
+      KAKAO_API_KEY: ${KAKAO_API_KEY}
+      KAKAO_USER_ID: ${KAKAO_USER_ID}
+      KAKAO_SENDER_KEY: ${KAKAO_SENDER_KEY}
+    depends_on:
+      redis:
+        condition: service_healthy
+    logging:
+      driver: json-file
+      options: { max-size: "30m", max-file: "3" }
+
+  # ── Redis ──
+  redis:
+    image: redis:7-alpine
+    container_name: notification-redis
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    command: >
+      redis-server
+        --save 60 1
+        --loglevel warning
+        --maxmemory 256mb
+        --maxmemory-policy allkeys-lru
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "2" }
+
+  # ── Nginx (선택) ──
+  nginx:
+    image: nginx:alpine
+    container_name: notification-nginx
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./nginx/ssl:/etc/nginx/ssl:ro
+    depends_on:
+      - notification-server
+    profiles:
+      - with-nginx
+
+volumes:
+  redis_data:

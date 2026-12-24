@@ -1,0 +1,446 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>📡 실시간 모니터링 | Notification Server</title>
+  <script src="https://cdn.socket.io/4.7.2/socket.io.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <style>
+    :root {
+      --bg:      #0d0f1a;
+      --card:    #151827;
+      --border:  #1e2235;
+      --text:    #e0e4f0;
+      --muted:   #6b7094;
+      --primary: #6c63ff;
+      --green:   #3ddc84;
+      --red:     #ff5370;
+      --yellow:  #ffcb6b;
+      --cyan:    #89ddff;
+      --font:    'Malgun Gothic', 'Segoe UI', sans-serif;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { background: var(--bg); color: var(--text); font-family: var(--font); min-height: 100vh; }
+
+    /* ── 헤더 ── */
+    .header {
+      background: var(--card);
+      border-bottom: 1px solid var(--border);
+      padding: 14px 24px;
+      display: flex; align-items: center; justify-content: space-between;
+    }
+    .header h1 { font-size: 18px; color: var(--primary); }
+    .conn-badge {
+      display: flex; align-items: center; gap: 8px;
+      font-size: 13px; color: var(--muted);
+    }
+    .conn-dot {
+      width: 10px; height: 10px; border-radius: 50%;
+      background: var(--red); transition: background .3s;
+    }
+    .conn-dot.connected { background: var(--green); animation: pulse 2s infinite; }
+    @keyframes pulse {
+      0%,100% { opacity: 1; } 50% { opacity: .4; }
+    }
+
+    /* ── 레이아웃 ── */
+    .main { padding: 20px 24px; max-width: 1400px; margin: 0 auto; }
+
+    /* ── 통계 카드 ── */
+    .stats-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+      gap: 12px; margin-bottom: 20px;
+    }
+    .stat-card {
+      background: var(--card); border: 1px solid var(--border);
+      border-radius: 12px; padding: 18px 16px; text-align: center;
+      transition: transform .2s;
+    }
+    .stat-card:hover { transform: translateY(-2px); }
+    .stat-val  { font-size: 32px; font-weight: 700; }
+    .stat-label { font-size: 12px; color: var(--muted); margin-top: 6px; }
+    .stat-card.total   .stat-val { color: var(--cyan); }
+    .stat-card.success .stat-val { color: var(--green); }
+    .stat-card.failed  .stat-val { color: var(--red); }
+    .stat-card.rate    .stat-val { color: var(--primary); }
+    .stat-card.sms     .stat-val { color: #ff79c6; }
+    .stat-card.email   .stat-val { color: var(--cyan); }
+    .stat-card.kakao   .stat-val { color: #ffcb6b; }
+    .stat-card.sched   .stat-val { color: #82aaff; }
+
+    /* ── 그리드 2열 ── */
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 20px; }
+    @media (max-width: 900px) { .grid-2 { grid-template-columns: 1fr; } }
+
+    /* ── 패널 ── */
+    .panel {
+      background: var(--card); border: 1px solid var(--border);
+      border-radius: 12px; overflow: hidden;
+    }
+    .panel-header {
+      padding: 14px 18px; border-bottom: 1px solid var(--border);
+      font-size: 13px; font-weight: 600; color: var(--muted);
+      display: flex; align-items: center; justify-content: space-between;
+    }
+    .panel-header span { color: var(--text); }
+    .panel-body { padding: 16px 18px; }
+
+    /* ── 실시간 로그 피드 ── */
+    .log-feed {
+      max-height: 420px; overflow-y: auto;
+      display: flex; flex-direction: column; gap: 8px;
+    }
+    .log-feed::-webkit-scrollbar { width: 4px; }
+    .log-feed::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+
+    .log-item {
+      background: var(--bg); border: 1px solid var(--border);
+      border-radius: 8px; padding: 10px 14px;
+      display: grid;
+      grid-template-columns: auto 1fr auto;
+      gap: 10px; align-items: center;
+      animation: slideIn .2s ease-out;
+    }
+    @keyframes slideIn { from { opacity:0; transform:translateY(-8px); } }
+
+    .log-badge {
+      font-size: 10px; font-weight: 700; padding: 2px 7px;
+      border-radius: 4px; white-space: nowrap;
+    }
+    .badge-sms     { background: #2a1040; color: #ff79c6; }
+    .badge-email   { background: #0a1f30; color: var(--cyan); }
+    .badge-kakao   { background: #1a1500; color: #ffcb6b; }
+    .badge-success { background: #0a2218; color: var(--green); }
+    .badge-failed  { background: #2a0a0a; color: var(--red); }
+    .badge-pending { background: #1a1a0a; color: var(--yellow); }
+
+    .log-info    { overflow: hidden; }
+    .log-to      { font-size: 13px; font-weight: 600; }
+    .log-content { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .log-time    { font-size: 11px; color: var(--muted); white-space: nowrap; }
+
+    /* ── 알림 토스트 ── */
+    #toast-area {
+      position: fixed; top: 70px; right: 20px;
+      display: flex; flex-direction: column; gap: 10px;
+      z-index: 9999; pointer-events: none;
+    }
+    .toast {
+      background: var(--card); border: 1px solid var(--border);
+      border-radius: 10px; padding: 14px 18px;
+      min-width: 280px; max-width: 380px;
+      animation: toastIn .3s ease-out;
+      pointer-events: auto; cursor: pointer;
+    }
+    .toast.warn  { border-left: 3px solid var(--yellow); }
+    .toast.error { border-left: 3px solid var(--red); }
+    .toast.info  { border-left: 3px solid var(--primary); }
+    .toast-title { font-size: 13px; font-weight: 700; margin-bottom: 4px; }
+    .toast-msg   { font-size: 12px; color: var(--muted); }
+    @keyframes toastIn { from { opacity:0; transform:translateX(20px); } }
+
+    /* ── 차트 ── */
+    .chart-wrap { position: relative; height: 220px; }
+
+    /* ── 연결 오버레이 ── */
+    #conn-overlay {
+      display: none; position: fixed; inset: 0;
+      background: rgba(13,15,26,.85);
+      z-index: 999; align-items: center; justify-content: center;
+      flex-direction: column; gap: 16px;
+    }
+    #conn-overlay.show { display: flex; }
+    #conn-overlay p { color: var(--muted); font-size: 14px; }
+    .spinner {
+      width: 40px; height: 40px; border-radius: 50%;
+      border: 3px solid var(--border); border-top-color: var(--primary);
+      animation: spin 1s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+  </style>
+</head>
+<body>
+
+<!-- 연결 대기 오버레이 -->
+<div id="conn-overlay" class="show">
+  <div class="spinner"></div>
+  <p>서버에 연결 중입니다...</p>
+</div>
+
+<!-- 토스트 -->
+<div id="toast-area"></div>
+
+<!-- 헤더 -->
+<div class="header">
+  <h1>📡 실시간 발송 모니터링</h1>
+  <div class="conn-badge">
+    <div class="conn-dot" id="conn-dot"></div>
+    <span id="conn-label">연결 중...</span>
+    <span id="client-count" style="margin-left:12px;color:var(--primary)"></span>
+  </div>
+</div>
+
+<div class="main">
+
+  <!-- 통계 카드 -->
+  <div class="stats-grid">
+    <div class="stat-card total">
+      <div class="stat-val" id="s-total">-</div>
+      <div class="stat-label">오늘 총 발송</div>
+    </div>
+    <div class="stat-card success">
+      <div class="stat-val" id="s-success">-</div>
+      <div class="stat-label">성공</div>
+    </div>
+    <div class="stat-card failed">
+      <div class="stat-val" id="s-failed">-</div>
+      <div class="stat-label">실패</div>
+    </div>
+    <div class="stat-card rate">
+      <div class="stat-val" id="s-rate">-%</div>
+      <div class="stat-label">성공률</div>
+    </div>
+    <div class="stat-card sms">
+      <div class="stat-val" id="s-sms">-</div>
+      <div class="stat-label">📱 SMS</div>
+    </div>
+    <div class="stat-card email">
+      <div class="stat-val" id="s-email">-</div>
+      <div class="stat-label">📧 이메일</div>
+    </div>
+    <div class="stat-card kakao">
+      <div class="stat-val" id="s-kakao">-</div>
+      <div class="stat-label">💬 카카오</div>
+    </div>
+    <div class="stat-card sched">
+      <div class="stat-val" id="s-sched">-</div>
+      <div class="stat-label">⏰ 예약 대기</div>
+    </div>
+  </div>
+
+  <!-- 차트 + 로그 -->
+  <div class="grid-2">
+
+    <!-- 성공/실패 도넛 차트 -->
+    <div class="panel">
+      <div class="panel-header"><span>📊 오늘 발송 현황</span></div>
+      <div class="panel-body">
+        <div class="chart-wrap">
+          <canvas id="donutChart"></canvas>
+        </div>
+      </div>
+    </div>
+
+    <!-- 최근 로그 -->
+    <div class="panel">
+      <div class="panel-header">
+        <span>🔴 실시간 발송 스트림</span>
+        <button onclick="clearFeed()" style="background:none;border:1px solid var(--border);color:var(--muted);padding:3px 10px;border-radius:5px;cursor:pointer;font-size:11px">지우기</button>
+      </div>
+      <div class="panel-body">
+        <div class="log-feed" id="log-feed">
+          <div style="color:var(--muted);font-size:13px;text-align:center;padding:40px 0">
+            발송 이벤트를 대기 중입니다...
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 히스토리 로그 테이블 -->
+  <div class="panel">
+    <div class="panel-header"><span>📋 최근 발송 이력 (30초마다 갱신)</span></div>
+    <div class="panel-body" style="padding:0">
+      <table style="width:100%;border-collapse:collapse;font-size:13px">
+        <thead>
+          <tr style="border-bottom:1px solid var(--border)">
+            <th style="padding:12px 16px;text-align:left;color:var(--muted);font-size:11px;text-transform:uppercase">ID</th>
+            <th style="padding:12px 16px;text-align:left;color:var(--muted);font-size:11px;text-transform:uppercase">유형</th>
+            <th style="padding:12px 16px;text-align:left;color:var(--muted);font-size:11px;text-transform:uppercase">Provider</th>
+            <th style="padding:12px 16px;text-align:left;color:var(--muted);font-size:11px;text-transform:uppercase">수신자</th>
+            <th style="padding:12px 16px;text-align:left;color:var(--muted);font-size:11px;text-transform:uppercase">상태</th>
+            <th style="padding:12px 16px;text-align:left;color:var(--muted);font-size:11px;text-transform:uppercase">시각</th>
+          </tr>
+        </thead>
+        <tbody id="log-table"></tbody>
+      </table>
+    </div>
+  </div>
+
+</div>
+
+<script>
+// ── 설정 ──────────────────────────────────────
+const API_KEY = new URLSearchParams(location.search).get('api_key') || '';
+const MAX_FEED_ITEMS = 50;
+let feedEmpty = true;
+
+// ── Chart.js 도넛 ─────────────────────────────
+const donutCtx = document.getElementById('donutChart').getContext('2d');
+const donutChart = new Chart(donutCtx, {
+  type: 'doughnut',
+  data: {
+    labels: ['성공', '실패', '대기중'],
+    datasets: [{
+      data: [0, 0, 0],
+      backgroundColor: ['#3ddc84', '#ff5370', '#ffcb6b'],
+      borderColor: '#151827', borderWidth: 3,
+    }],
+  },
+  options: {
+    cutout: '70%',
+    plugins: {
+      legend: { position: 'bottom', labels: { color: '#6b7094', font: { size: 12 } } },
+    },
+    animation: { duration: 400 },
+  },
+});
+
+// ── 통계 업데이트 ─────────────────────────────
+function updateStats(stats) {
+  const t = stats.today;
+  setText('s-total',   t.total.toLocaleString());
+  setText('s-success', t.success.toLocaleString());
+  setText('s-failed',  t.failed.toLocaleString());
+  setText('s-rate',    t.successRate + '%');
+  setText('s-sms',     (t.sms || 0).toLocaleString());
+  setText('s-email',   (t.email || 0).toLocaleString());
+  setText('s-kakao',   (t.kakao || 0).toLocaleString());
+  setText('s-sched',   (stats.scheduled || 0).toLocaleString());
+
+  donutChart.data.datasets[0].data = [t.success, t.failed, t.pending || 0];
+  donutChart.update();
+}
+
+function setText(id, val) {
+  const el = document.getElementById(id);
+  if (el) el.textContent = val;
+}
+
+// ── 로그 피드 ─────────────────────────────────
+function addFeedItem(log) {
+  const feed = document.getElementById('log-feed');
+  if (feedEmpty) { feed.innerHTML = ''; feedEmpty = false; }
+
+  const typeClass = { SMS: 'badge-sms', EMAIL: 'badge-email', KAKAO: 'badge-kakao' }[log.type] || 'badge-sms';
+  const stClass   = { success: 'badge-success', failed: 'badge-failed', pending: 'badge-pending' }[log.status] || 'badge-pending';
+  const time      = log.created_at ? new Date(log.created_at).toLocaleTimeString('ko-KR') : new Date().toLocaleTimeString('ko-KR');
+
+  const item = document.createElement('div');
+  item.className = 'log-item';
+  item.innerHTML = `
+    <div style="display:flex;flex-direction:column;gap:4px">
+      <span class="log-badge ${typeClass}">${log.type || '?'}</span>
+      <span class="log-badge ${stClass}">${log.status || '?'}</span>
+    </div>
+    <div class="log-info">
+      <div class="log-to">${log.recipient || log.to || '-'}</div>
+      <div class="log-content">${log.subject || log.content || log.provider || ''}</div>
+    </div>
+    <div class="log-time">${time}</div>
+  `;
+
+  feed.insertBefore(item, feed.firstChild);
+
+  // 최대 항목 수 제한
+  while (feed.children.length > MAX_FEED_ITEMS) {
+    feed.removeChild(feed.lastChild);
+  }
+}
+
+function clearFeed() {
+  document.getElementById('log-feed').innerHTML =
+    '<div style="color:var(--muted);font-size:13px;text-align:center;padding:40px 0">발송 이벤트를 대기 중입니다...</div>';
+  feedEmpty = true;
+}
+
+// ── 이력 테이블 ───────────────────────────────
+function updateLogTable(logs) {
+  const tbody = document.getElementById('log-table');
+  const stColors = { success: 'var(--green)', failed: 'var(--red)', pending: 'var(--yellow)', retrying: 'var(--yellow)' };
+  tbody.innerHTML = logs.map(l => `
+    <tr style="border-bottom:1px solid var(--border)">
+      <td style="padding:10px 16px;color:var(--muted)">#${l.id}</td>
+      <td style="padding:10px 16px">${l.type || '-'}</td>
+      <td style="padding:10px 16px;color:var(--muted)">${l.provider || '-'}</td>
+      <td style="padding:10px 16px">${l.recipient || '-'}</td>
+      <td style="padding:10px 16px;color:${stColors[l.status] || 'inherit'};font-weight:600">${l.status}</td>
+      <td style="padding:10px 16px;color:var(--muted);font-size:12px">${l.created_at ? new Date(l.created_at).toLocaleString('ko-KR') : '-'}</td>
+    </tr>
+  `).join('');
+}
+
+// ── 토스트 ────────────────────────────────────
+function showToast({ level = 'info', title, message }) {
+  const area  = document.getElementById('toast-area');
+  const toast = document.createElement('div');
+  toast.className = `toast ${level}`;
+  toast.innerHTML = `<div class="toast-title">${title}</div><div class="toast-msg">${message}</div>`;
+  toast.onclick   = () => toast.remove();
+  area.appendChild(toast);
+  setTimeout(() => toast.remove(), 6000);
+}
+
+// ── Socket.io 연결 ────────────────────────────
+const socket = io('/', {
+  auth: { apiKey: API_KEY },
+  query: { apiKey: API_KEY },
+  reconnectionDelay: 2000,
+  reconnectionAttempts: 10,
+});
+
+socket.on('connect', () => {
+  document.getElementById('conn-dot').classList.add('connected');
+  document.getElementById('conn-label').textContent = '연결됨';
+  document.getElementById('conn-overlay').classList.remove('show');
+
+  // 관심 채널 구독
+  socket.emit('subscribe', ['sms', 'email', 'kakao', 'schedule']);
+});
+
+socket.on('disconnect', (reason) => {
+  document.getElementById('conn-dot').classList.remove('connected');
+  document.getElementById('conn-label').textContent = `연결 끊김 (${reason})`;
+  if (reason !== 'io client disconnect') {
+    document.getElementById('conn-overlay').classList.add('show');
+  }
+});
+
+socket.on('connect_error', (err) => {
+  document.getElementById('conn-label').textContent = `연결 오류: ${err.message}`;
+});
+
+// ── 이벤트 핸들러 ─────────────────────────────
+socket.on('stats:update', updateStats);
+
+socket.on('send:log', (log) => {
+  addFeedItem(log);
+});
+
+socket.on('send:update', (data) => {
+  // 상태 변경은 로그 피드에 작은 업데이트 표시
+  const { logId, status } = data;
+  if (status === 'failed') {
+    showToast({ level: 'error', title: '발송 실패', message: `Log #${logId}: ${data.errorMsg || '오류 발생'}` });
+  }
+});
+
+socket.on('logs:recent', updateLogTable);
+
+socket.on('alert', (data) => {
+  showToast(data);
+});
+
+socket.on('job:update', (data) => {
+  if (data.status === 'done') {
+    showToast({ level: 'info', title: '예약 발송 완료', message: `Job #${data.jobId} 처리 완료` });
+  }
+});
+
+// ── 핑 유지 ──────────────────────────────────
+setInterval(() => { if (socket.connected) socket.emit('ping'); }, 25000);
+</script>
+</body>
+</html>

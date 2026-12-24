@@ -1,0 +1,213 @@
+// src/routes/webhooks.js
+const express = require('express');
+const router = express.Router();
+const crypto = require('crypto');
+const { webhookRepo, logRepo } = require('../db/repository');
+const logger = require('../utils/logger');
+
+// ─────────────────────────────────────────────
+// 네이버 SENS Webhook
+// POST /api/webhooks/sens
+//
+// 네이버 콘솔 > SENS > 서비스 > 결과 수신 URL 설정
+// ─────────────────────────────────────────────
+router.post('/sens', express.raw({ type: '*/*' }), (req, res) => {
+  let payload;
+  try {
+    payload = JSON.parse(req.body.toString());
+  } catch {
+    return res.status(400).json({ message: 'Invalid JSON' });
+  }
+
+  const logId = webhookRepo.create({
+    source: 'sens',
+    eventType: payload.statusName || 'unknown',
+    payload,
+  });
+
+  logger.info('SENS Webhook 수신', {
+    logId,
+    requestId: payload.requestId,
+    statusCode: payload.statusCode,
+    statusName: payload.statusName,
+  });
+
+  // 발송 이력 상태 업데이트
+  if (payload.requestId) {
+    try {
+      // requestId로 로그 조회 후 업데이트
+      const stmt = require('../db/database').prepare(
+        `SELECT id FROM send_logs WHERE request_id = ? ORDER BY created_at DESC LIMIT 1`
+      );
+      const row = stmt.get(payload.requestId);
+      if (row) {
+        const isSuccess = ['success', 'COMPLETED'].includes(payload.statusName);
+        logRepo.updateResult(row.id, {
+          status: isSuccess ? 'success' : 'failed',
+          requestId: payload.requestId,
+          errorMsg: isSuccess ? null : payload.statusName,
+        });
+      }
+    } catch (err) {
+      logger.error('SENS Webhook 이력 업데이트 실패', { error: err.message });
+    }
+  }
+
+  webhookRepo.markProcessed(logId);
+  res.json({ message: 'ok' });
+});
+
+// ─────────────────────────────────────────────
+// SendGrid Event Webhook
+// POST /api/webhooks/sendgrid
+//
+// SendGrid > Settings > Mail Settings > Event Webhook
+// ─────────────────────────────────────────────
+router.post('/sendgrid', express.raw({ type: 'application/json' }), (req, res) => {
+  // SendGrid 서명 검증 (선택사항 - SENDGRID_WEBHOOK_KEY 설정 시 활성화)
+  if (process.env.SENDGRID_WEBHOOK_KEY) {
+    const signature = req.headers['x-twilio-email-event-webhook-signature'];
+    const timestamp = req.headers['x-twilio-email-event-webhook-timestamp'];
+    const payload = timestamp + req.body.toString();
+    const hmac = crypto
+      .createHmac('sha256', process.env.SENDGRID_WEBHOOK_KEY)
+      .update(payload)
+      .digest('base64');
+
+    if (hmac !== signature) {
+      logger.warn('SendGrid Webhook 서명 불일치');
+      return res.status(403).json({ message: 'Invalid signature' });
+    }
+  }
+
+  let events;
+  try {
+    events = JSON.parse(req.body.toString());
+  } catch {
+    return res.status(400).json({ message: 'Invalid JSON' });
+  }
+
+  if (!Array.isArray(events)) events = [events];
+
+  events.forEach(event => {
+    const logId = webhookRepo.create({
+      source: 'sendgrid',
+      eventType: event.event,
+      payload: event,
+    });
+
+    logger.info('SendGrid Webhook 이벤트', {
+      logId,
+      event: event.event,
+      email: event.email,
+      messageId: event.sg_message_id,
+    });
+
+    // 발송 이력 업데이트
+    if (event.sg_message_id) {
+      try {
+        const stmt = require('../db/database').prepare(
+          `SELECT id FROM send_logs WHERE message_id LIKE ? ORDER BY created_at DESC LIMIT 1`
+        );
+        const row = stmt.get(`${event.sg_message_id.split('.')[0]}%`);
+        if (row) {
+          const successEvents = ['delivered', 'open', 'click'];
+          const failEvents = ['bounce', 'dropped', 'spamreport', 'unsubscribe'];
+          let status = null;
+          if (successEvents.includes(event.event)) status = 'success';
+          if (failEvents.includes(event.event)) status = 'failed';
+
+          if (status) {
+            logRepo.updateResult(row.id, {
+              status,
+              messageId: event.sg_message_id,
+              errorMsg: status === 'failed' ? event.reason || event.event : null,
+            });
+          }
+        }
+      } catch (err) {
+        logger.error('SendGrid Webhook 이력 업데이트 실패', { error: err.message });
+      }
+    }
+
+    webhookRepo.markProcessed(logId);
+  });
+
+  res.json({ message: 'ok' });
+});
+
+// ─────────────────────────────────────────────
+// AWS SES / SNS Webhook
+// POST /api/webhooks/ses
+//
+// AWS SNS > Topic > Subscription > HTTPS endpoint 설정
+// ─────────────────────────────────────────────
+router.post('/ses', express.json({ type: ['application/json', 'text/plain'] }), async (req, res) => {
+  const body = req.body;
+  const messageType = req.headers['x-amz-sns-message-type'];
+
+  // SNS 구독 확인 (최초 1회)
+  if (messageType === 'SubscriptionConfirmation') {
+    const axios = require('axios');
+    try {
+      await axios.get(body.SubscribeURL);
+      logger.info('SNS 구독 확인 완료', { topicArn: body.TopicArn });
+    } catch (err) {
+      logger.error('SNS 구독 확인 실패', { error: err.message });
+    }
+    return res.json({ message: 'subscription confirmed' });
+  }
+
+  if (messageType === 'Notification') {
+    let notification;
+    try {
+      notification = typeof body.Message === 'string' ? JSON.parse(body.Message) : body.Message;
+    } catch {
+      notification = body;
+    }
+
+    const logId = webhookRepo.create({
+      source: 'ses',
+      eventType: notification.notificationType || notification.eventType,
+      payload: notification,
+    });
+
+    logger.info('AWS SES Webhook 이벤트', {
+      logId,
+      type: notification.notificationType,
+    });
+
+    // Bounce / Complaint 처리
+    const nType = notification.notificationType;
+    if (['Bounce', 'Complaint'].includes(nType)) {
+      const recipients =
+        nType === 'Bounce'
+          ? notification.bounce?.bouncedRecipients?.map(r => r.emailAddress) || []
+          : notification.complaint?.complainedRecipients?.map(r => r.emailAddress) || [];
+
+      logger.warn(`SES ${nType} 발생`, { recipients });
+      // 여기서 수신 거부 목록 DB 저장 등 추가 처리 가능
+    }
+
+    webhookRepo.markProcessed(logId);
+  }
+
+  res.json({ message: 'ok' });
+});
+
+// ─────────────────────────────────────────────
+// Webhook 수신 이력 조회
+// GET /api/webhooks?source=sens&processed=0
+// ─────────────────────────────────────────────
+router.get('/', (req, res) => {
+  const { source, processed, page, limit } = req.query;
+  const result = webhookRepo.findAll({
+    source,
+    processed: processed !== undefined ? processed === '1' : undefined,
+    page: Number(page) || 1,
+    limit: Number(limit) || 20,
+  });
+  res.json({ success: true, ...result });
+});
+
+module.exports = router;

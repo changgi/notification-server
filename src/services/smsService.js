@@ -1,0 +1,148 @@
+// src/services/smsService.js
+const axios = require('axios');
+const CryptoJS = require('crypto-js');
+const logger = require('../utils/logger');
+
+const SENS_BASE_URL = 'https://sens.apigw.ntruss.com';
+
+/**
+ * SENS API 인증 헤더 생성
+ */
+function makeSignature(method, url, timestamp) {
+  const accessKey = process.env.NAVER_ACCESS_KEY;
+  const secretKey = process.env.NAVER_SECRET_KEY;
+
+  const message = `${method} ${url}\n${timestamp}\n${accessKey}`;
+  const signature = CryptoJS.HmacSHA256(message, secretKey);
+  return CryptoJS.enc.Base64.stringify(signature);
+}
+
+/**
+ * 단건 SMS 발송
+ * @param {Object} params
+ * @param {string} params.to - 수신번호 (01012345678)
+ * @param {string} params.content - 내용
+ * @param {string} [params.type] - SMS | LMS | MMS (기본: SMS)
+ * @param {string} [params.subject] - LMS/MMS 제목
+ */
+async function sendSms({ to, content, type = 'SMS', subject }) {
+  const serviceId = process.env.NAVER_SERVICE_ID;
+  const senderPhone = process.env.NAVER_SENDER_PHONE;
+
+  const urlPath = `/sms/v2/services/${serviceId}/messages`;
+  const timestamp = Date.now().toString();
+  const signature = makeSignature('POST', urlPath, timestamp);
+
+  const body = {
+    type,
+    contentType: 'COMM',
+    countryCode: '82',
+    from: senderPhone,
+    content,
+    messages: [{ to }],
+  };
+
+  if (subject && ['LMS', 'MMS'].includes(type)) {
+    body.subject = subject;
+  }
+
+  logger.info('SENS SMS 발송 시도', { to, type });
+
+  const response = await axios.post(`${SENS_BASE_URL}${urlPath}`, body, {
+    headers: {
+      'Content-Type': 'application/json; charset=utf-8',
+      'x-ncp-apigw-timestamp': timestamp,
+      'x-ncp-iam-access-key': process.env.NAVER_ACCESS_KEY,
+      'x-ncp-apigw-signature-v2': signature,
+    },
+  });
+
+  getEventBus().publish('send.success', { channel: 'SMS', recipient: to });
+  logger.info('SENS SMS 발송 성공', {
+    to,
+    requestId: response.data.requestId,
+    statusCode: response.data.statusCode,
+  });
+
+  return {
+    provider: 'sens',
+    requestId: response.data.requestId,
+    statusCode: response.data.statusCode,
+    statusName: response.data.statusName,
+  };
+}
+
+/**
+ * 대량 SMS 발송
+ * @param {Object} params
+ * @param {Array} params.messages - [{to, content, subject?}]
+ * @param {string} [params.type] - SMS | LMS | MMS
+ */
+async function sendSmsBulk({ messages, type = 'SMS' }) {
+  const serviceId = process.env.NAVER_SERVICE_ID;
+  const senderPhone = process.env.NAVER_SENDER_PHONE;
+
+  const urlPath = `/sms/v2/services/${serviceId}/messages`;
+  const timestamp = Date.now().toString();
+  const signature = makeSignature('POST', urlPath, timestamp);
+
+  const body = {
+    type,
+    contentType: 'COMM',
+    countryCode: '82',
+    from: senderPhone,
+    content: messages[0].content, // 기본 내용 (messages별 개별 지정 가능)
+    messages: messages.map(({ to, content, subject }) => ({
+      to,
+      content,
+      ...(subject ? { subject } : {}),
+    })),
+  };
+
+  logger.info('SENS 대량 SMS 발송 시도', { count: messages.length, type });
+
+  const response = await axios.post(`${SENS_BASE_URL}${urlPath}`, body, {
+    headers: {
+      'Content-Type': 'application/json; charset=utf-8',
+      'x-ncp-apigw-timestamp': timestamp,
+      'x-ncp-iam-access-key': process.env.NAVER_ACCESS_KEY,
+      'x-ncp-apigw-signature-v2': signature,
+    },
+  });
+
+  logger.info('SENS 대량 SMS 발송 성공', {
+    count: messages.length,
+    requestId: response.data.requestId,
+  });
+
+  return {
+    provider: 'sens',
+    requestId: response.data.requestId,
+    statusCode: response.data.statusCode,
+    statusName: response.data.statusName,
+    messageCount: messages.length,
+  };
+}
+
+/**
+ * 발송 결과 조회
+ * @param {string} requestId
+ */
+async function getSmsStatus(requestId) {
+  const serviceId = process.env.NAVER_SERVICE_ID;
+  const urlPath = `/sms/v2/services/${serviceId}/messages?requestId=${requestId}`;
+  const timestamp = Date.now().toString();
+  const signature = makeSignature('GET', urlPath, timestamp);
+
+  const response = await axios.get(`${SENS_BASE_URL}${urlPath}`, {
+    headers: {
+      'x-ncp-apigw-timestamp': timestamp,
+      'x-ncp-iam-access-key': process.env.NAVER_ACCESS_KEY,
+      'x-ncp-apigw-signature-v2': signature,
+    },
+  });
+
+  return response.data;
+}
+
+module.exports = { sendSms, sendSmsBulk, getSmsStatus };

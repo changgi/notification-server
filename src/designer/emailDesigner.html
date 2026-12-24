@@ -1,0 +1,562 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>이메일 템플릿 디자이너 v12</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+:root{
+  --bg:#0f1117;--card:#1a1d27;--border:#2a2d3d;
+  --primary:#6c63ff;--text:#e2e8f0;--muted:#64748b;
+  --green:#10b981;--red:#ef4444;--yellow:#f59e0b;--cyan:#06b6d4;
+  --canvas:#ffffff;
+}
+body{background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;height:100vh;display:flex;flex-direction:column}
+
+/* 툴바 */
+.toolbar{background:var(--card);border-bottom:1px solid var(--border);padding:10px 16px;display:flex;align-items:center;gap:10px;flex-shrink:0}
+.toolbar-title{font-weight:700;font-size:15px;margin-right:8px}
+.btn{padding:7px 14px;border-radius:6px;border:none;cursor:pointer;font-size:13px;font-weight:500;transition:all .15s}
+.btn-primary{background:var(--primary);color:#fff}
+.btn-primary:hover{background:#5a52e0}
+.btn-ghost{background:transparent;color:var(--text);border:1px solid var(--border)}
+.btn-ghost:hover{background:rgba(255,255,255,.06)}
+.btn-sm{padding:5px 10px;font-size:12px}
+.btn-danger{background:var(--red);color:#fff}
+.toolbar input{background:var(--bg);border:1px solid var(--border);color:var(--text);padding:6px 10px;border-radius:6px;font-size:13px;width:240px}
+.sep{width:1px;height:24px;background:var(--border);margin:0 4px}
+
+/* 레이아웃 */
+.workspace{display:flex;flex:1;overflow:hidden}
+
+/* 사이드바 — 블록 팔레트 */
+.palette{width:200px;background:var(--card);border-right:1px solid var(--border);padding:12px;overflow-y:auto;flex-shrink:0}
+.palette-sec{font-size:11px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.06em;margin:10px 0 6px}
+.block-item{background:var(--bg);border:1px solid var(--border);border-radius:6px;padding:10px;margin-bottom:6px;cursor:grab;font-size:12px;display:flex;align-items:center;gap:8px;transition:border-color .15s}
+.block-item:hover{border-color:var(--primary)}
+.block-item:active{cursor:grabbing}
+.block-icon{font-size:16px;width:20px;text-align:center}
+
+/* 캔버스 */
+.canvas-wrap{flex:1;padding:24px;overflow-y:auto;display:flex;justify-content:center;align-items:flex-start}
+#canvas{background:var(--canvas);width:600px;min-height:400px;border-radius:4px;box-shadow:0 8px 40px rgba(0,0,0,.5);position:relative}
+#canvas.dragover{outline:3px dashed var(--primary)}
+
+/* 블록 렌더링 */
+.email-block{position:relative;border:2px solid transparent;transition:border-color .15s;cursor:pointer}
+.email-block:hover{border-color:rgba(108,99,255,.4)}
+.email-block.selected{border-color:var(--primary)}
+.block-controls{display:none;position:absolute;top:4px;right:4px;gap:4px;z-index:10}
+.email-block.selected .block-controls,
+.email-block:hover .block-controls{display:flex}
+.bc-btn{background:var(--primary);color:#fff;border:none;border-radius:4px;padding:3px 7px;font-size:11px;cursor:pointer}
+.bc-btn.del{background:var(--red)}
+.bc-btn.up,.bc-btn.dn{background:#374151}
+
+/* 속성 패널 */
+.props{width:260px;background:var(--card);border-left:1px solid var(--border);padding:16px;overflow-y:auto;flex-shrink:0}
+.props-title{font-size:12px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.06em;margin-bottom:12px}
+.prop-row{margin-bottom:12px}
+.prop-label{font-size:11px;color:var(--muted);margin-bottom:4px}
+.prop-input,.prop-select,.prop-textarea{width:100%;background:var(--bg);border:1px solid var(--border);color:var(--text);padding:7px 9px;border-radius:6px;font-size:12px}
+.prop-textarea{resize:vertical;min-height:80px;font-family:monospace}
+.prop-input:focus,.prop-textarea:focus{outline:none;border-color:var(--primary)}
+.color-row{display:flex;gap:8px;align-items:center}
+.color-row input[type=color]{width:36px;height:32px;border:1px solid var(--border);border-radius:4px;cursor:pointer;background:none;padding:2px}
+.empty-canvas{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;color:#9ca3af;font-size:14px;pointer-events:none}
+.empty-canvas.hidden{display:none}
+
+/* 코드 프리뷰 */
+.preview-modal{display:none;position:fixed;inset:0;background:rgba(0,0,0,.7);z-index:100;justify-content:center;align-items:center}
+.preview-modal.open{display:flex}
+.preview-box{background:var(--card);border:1px solid var(--border);border-radius:12px;width:90vw;max-width:900px;max-height:90vh;display:flex;flex-direction:column;overflow:hidden}
+.preview-header{padding:14px 18px;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;font-weight:600}
+.preview-tabs{display:flex;gap:2px;padding:10px 14px;border-bottom:1px solid var(--border)}
+.p-tab{padding:5px 14px;border-radius:6px;border:none;cursor:pointer;font-size:12px;background:transparent;color:var(--muted)}
+.p-tab.active{background:var(--primary);color:#fff}
+.preview-content{flex:1;overflow:hidden;display:flex}
+#preview-iframe{flex:1;border:none}
+#preview-code{flex:1;margin:0;padding:16px;background:#0d1117;color:#e6edf3;font-size:12px;font-family:monospace;overflow:auto;white-space:pre-wrap;display:none}
+</style>
+</head>
+<body>
+
+<!-- 툴바 -->
+<div class="toolbar">
+  <span class="toolbar-title">📧 템플릿 디자이너</span>
+  <input type="text" id="tpl-name" placeholder="템플릿 이름" value="새 이메일 템플릿">
+  <input type="text" id="tpl-subject" placeholder="이메일 제목" style="margin-left:4px">
+  <div class="sep"></div>
+  <button class="btn btn-ghost btn-sm" onclick="clearCanvas()">초기화</button>
+  <button class="btn btn-ghost btn-sm" onclick="openPreview()">미리보기</button>
+  <button class="btn btn-ghost btn-sm" onclick="exportHtml()">HTML 복사</button>
+  <button class="btn btn-primary btn-sm" onclick="saveTemplate()">저장</button>
+  <span style="margin-left:auto;font-size:12px;color:var(--muted)" id="save-status"></span>
+</div>
+
+<div class="workspace">
+  <!-- 블록 팔레트 -->
+  <div class="palette">
+    <div class="palette-sec">레이아웃</div>
+    <div class="block-item" draggable="true" data-type="header">
+      <span class="block-icon">📌</span>헤더
+    </div>
+    <div class="block-item" draggable="true" data-type="footer">
+      <span class="block-icon">📋</span>푸터
+    </div>
+    <div class="block-item" draggable="true" data-type="divider">
+      <span class="block-icon">➖</span>구분선
+    </div>
+    <div class="block-item" draggable="true" data-type="spacer">
+      <span class="block-icon">⬜</span>여백
+    </div>
+
+    <div class="palette-sec">콘텐츠</div>
+    <div class="block-item" draggable="true" data-type="text">
+      <span class="block-icon">📝</span>텍스트
+    </div>
+    <div class="block-item" draggable="true" data-type="heading">
+      <span class="block-icon">🔤</span>제목
+    </div>
+    <div class="block-item" draggable="true" data-type="image">
+      <span class="block-icon">🖼</span>이미지
+    </div>
+    <div class="block-item" draggable="true" data-type="button">
+      <span class="block-icon">🔲</span>버튼
+    </div>
+    <div class="block-item" draggable="true" data-type="html">
+      <span class="block-icon">💻</span>HTML
+    </div>
+
+    <div class="palette-sec">알림</div>
+    <div class="block-item" draggable="true" data-type="alert-info">
+      <span class="block-icon">ℹ️</span>정보 박스
+    </div>
+    <div class="block-item" draggable="true" data-type="alert-warn">
+      <span class="block-icon">⚠️</span>경고 박스
+    </div>
+    <div class="block-item" draggable="true" data-type="two-col">
+      <span class="block-icon">📊</span>2열 레이아웃
+    </div>
+
+    <div class="palette-sec">개인화</div>
+    <div class="block-item" draggable="true" data-type="var-name">
+      <span class="block-icon">👤</span>이름 변수
+    </div>
+    <div class="block-item" draggable="true" data-type="unsubscribe">
+      <span class="block-icon">🚫</span>수신거부 링크
+    </div>
+  </div>
+
+  <!-- 캔버스 -->
+  <div class="canvas-wrap">
+    <div id="canvas">
+      <div class="empty-canvas" id="empty-hint">
+        <div style="font-size:40px;margin-bottom:12px">✉️</div>
+        <div>블록을 드래그해서 추가하세요</div>
+        <div style="font-size:12px;margin-top:8px;color:#6b7280">또는 팔레트에서 클릭</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 속성 패널 -->
+  <div class="props" id="props-panel">
+    <div class="props-title">속성</div>
+    <div id="props-content" style="color:var(--muted);font-size:13px">블록을 선택하세요</div>
+
+    <div style="margin-top:24px;border-top:1px solid var(--border);padding-top:16px">
+      <div class="props-title">캔버스 설정</div>
+      <div class="prop-row">
+        <div class="prop-label">배경색</div>
+        <div class="color-row">
+          <input type="color" id="canvas-bg" value="#ffffff" oninput="updateCanvasBg(this.value)">
+          <input class="prop-input" id="canvas-bg-hex" value="#ffffff" style="flex:1"
+            oninput="document.getElementById('canvas-bg').value=this.value;updateCanvasBg(this.value)">
+        </div>
+      </div>
+      <div class="prop-row">
+        <div class="prop-label">최대 너비</div>
+        <select class="prop-select" onchange="document.getElementById('canvas').style.width=this.value">
+          <option value="600px" selected>600px (표준)</option>
+          <option value="560px">560px</option>
+          <option value="640px">640px</option>
+        </select>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- 미리보기 모달 -->
+<div class="preview-modal" id="preview-modal">
+  <div class="preview-box">
+    <div class="preview-header">
+      <span>미리보기</span>
+      <button class="btn btn-ghost btn-sm" onclick="closePreview()">✕ 닫기</button>
+    </div>
+    <div class="preview-tabs">
+      <button class="p-tab active" onclick="switchPreviewTab('render',this)">렌더링</button>
+      <button class="p-tab" onclick="switchPreviewTab('code',this)">HTML 코드</button>
+    </div>
+    <div class="preview-content">
+      <iframe id="preview-iframe"></iframe>
+      <pre id="preview-code"></pre>
+    </div>
+  </div>
+</div>
+
+<script>
+// ── 블록 정의 ─────────────────────────────────────────────────────
+const BLOCK_DEFAULTS = {
+  header: {
+    html: `<table width="100%" cellpadding="0" cellspacing="0" style="background:#6c63ff;padding:28px 32px">
+  <tr><td style="color:#fff;font-size:22px;font-weight:700;font-family:sans-serif">로고 / 서비스명</td></tr>
+</table>`,
+    props: { bgColor:'#6c63ff', text:'로고 / 서비스명', textColor:'#ffffff', fontSize:'22' }
+  },
+  footer: {
+    html: `<table width="100%" cellpadding="0" cellspacing="0" style="background:#f3f4f6;padding:20px 32px">
+  <tr><td style="color:#6b7280;font-size:12px;font-family:sans-serif;text-align:center">
+    © 2026 서비스명. All rights reserved.<br>
+    <a href="{{unsubscribe_url}}" style="color:#6b7280">수신거부</a>
+  </td></tr>
+</table>`,
+    props: { text:'© 2026 서비스명', textColor:'#6b7280', bgColor:'#f3f4f6' }
+  },
+  divider: {
+    html: `<table width="100%" cellpadding="0" cellspacing="0"><tr><td style="padding:12px 32px"><hr style="border:none;border-top:1px solid #e5e7eb"></td></tr></table>`,
+    props: { color:'#e5e7eb', margin:'12' }
+  },
+  spacer: {
+    html: `<table width="100%" cellpadding="0" cellspacing="0"><tr><td style="height:24px"></td></tr></table>`,
+    props: { height:'24' }
+  },
+  heading: {
+    html: `<table width="100%" cellpadding="0" cellspacing="0"><tr><td style="padding:24px 32px 8px"><h2 style="margin:0;color:#111827;font-family:sans-serif;font-size:24px;font-weight:700">제목을 입력하세요</h2></td></tr></table>`,
+    props: { text:'제목을 입력하세요', fontSize:'24', textColor:'#111827', align:'left' }
+  },
+  text: {
+    html: `<table width="100%" cellpadding="0" cellspacing="0"><tr><td style="padding:8px 32px"><p style="margin:0;color:#374151;font-family:sans-serif;font-size:15px;line-height:1.7">안녕하세요 {{name}}님,<br><br>내용을 입력하세요.</p></td></tr></table>`,
+    props: { text:'안녕하세요 {{name}}님,\n\n내용을 입력하세요.', fontSize:'15', textColor:'#374151', lineHeight:'1.7' }
+  },
+  image: {
+    html: `<table width="100%" cellpadding="0" cellspacing="0"><tr><td style="padding:16px 32px;text-align:center"><img src="https://via.placeholder.com/540x200/6c63ff/ffffff?text=이미지" alt="이미지" width="100%" style="max-width:540px;border-radius:8px"></td></tr></table>`,
+    props: { src:'https://via.placeholder.com/540x200/6c63ff/ffffff?text=이미지', alt:'이미지', width:'100%', borderRadius:'8' }
+  },
+  button: {
+    html: `<table width="100%" cellpadding="0" cellspacing="0"><tr><td style="padding:16px 32px;text-align:center"><a href="#" style="background:#6c63ff;color:#fff;text-decoration:none;padding:12px 32px;border-radius:8px;font-family:sans-serif;font-size:15px;font-weight:600;display:inline-block">버튼 텍스트</a></td></tr></table>`,
+    props: { text:'버튼 텍스트', href:'#', bgColor:'#6c63ff', textColor:'#ffffff', borderRadius:'8', align:'center' }
+  },
+  html: {
+    html: `<table width="100%" cellpadding="0" cellspacing="0"><tr><td style="padding:16px 32px"><p style="margin:0;font-family:sans-serif;color:#374151">커스텀 HTML을 입력하세요</p></td></tr></table>`,
+    props: { code:'<p style="font-family:sans-serif;color:#374151">커스텀 HTML을 입력하세요</p>' }
+  },
+  'alert-info': {
+    html: `<table width="100%" cellpadding="0" cellspacing="0"><tr><td style="padding:12px 32px"><div style="background:#eff6ff;border-left:4px solid #3b82f6;padding:14px 18px;border-radius:4px;color:#1e40af;font-family:sans-serif;font-size:14px">ℹ️ 안내 메시지를 입력하세요</div></td></tr></table>`,
+    props: { text:'ℹ️ 안내 메시지를 입력하세요', type:'info' }
+  },
+  'alert-warn': {
+    html: `<table width="100%" cellpadding="0" cellspacing="0"><tr><td style="padding:12px 32px"><div style="background:#fffbeb;border-left:4px solid #f59e0b;padding:14px 18px;border-radius:4px;color:#92400e;font-family:sans-serif;font-size:14px">⚠️ 경고 메시지를 입력하세요</div></td></tr></table>`,
+    props: { text:'⚠️ 경고 메시지를 입력하세요', type:'warn' }
+  },
+  'two-col': {
+    html: `<table width="100%" cellpadding="0" cellspacing="0"><tr>
+  <td width="50%" style="padding:16px 16px 16px 32px;vertical-align:top;font-family:sans-serif;font-size:14px;color:#374151"><strong>왼쪽 내용</strong><br>설명 텍스트</td>
+  <td width="50%" style="padding:16px 32px 16px 16px;vertical-align:top;font-family:sans-serif;font-size:14px;color:#374151"><strong>오른쪽 내용</strong><br>설명 텍스트</td>
+</tr></table>`,
+    props: { leftText:'왼쪽 내용\n설명 텍스트', rightText:'오른쪽 내용\n설명 텍스트' }
+  },
+  'var-name': {
+    html: `<table width="100%" cellpadding="0" cellspacing="0"><tr><td style="padding:8px 32px"><p style="margin:0;color:#374151;font-family:sans-serif;font-size:15px">안녕하세요 <strong>{{name}}</strong>님, 환영합니다!</p></td></tr></table>`,
+    props: { text:'안녕하세요 {{name}}님, 환영합니다!' }
+  },
+  unsubscribe: {
+    html: `<table width="100%" cellpadding="0" cellspacing="0"><tr><td style="padding:8px 32px;text-align:center"><a href="{{unsubscribe_url}}" style="color:#9ca3af;font-size:12px;font-family:sans-serif">이 메일을 원하지 않으시면 수신거부를 클릭하세요</a></td></tr></table>`,
+    props: { text:'이 메일을 원하지 않으시면 수신거부를 클릭하세요' }
+  },
+};
+
+// ── 상태 ───────────────────────────────────────────────────────────
+let blocks      = [];    // { id, type, html, props }
+let selectedId  = null;
+let dragType    = null;
+let dragBlockId = null;  // 재정렬용
+
+const canvas = document.getElementById('canvas');
+
+// ── 드래그앤드롭 — 팔레트 → 캔버스 ──────────────────────────────
+document.querySelectorAll('.block-item').forEach(el => {
+  el.addEventListener('dragstart', e => {
+    dragType    = el.dataset.type;
+    dragBlockId = null;
+    e.dataTransfer.effectAllowed = 'copy';
+  });
+  el.addEventListener('click', () => {
+    addBlock(el.dataset.type);
+  });
+});
+
+canvas.addEventListener('dragover', e => { e.preventDefault(); canvas.classList.add('dragover'); });
+canvas.addEventListener('dragleave', () => canvas.classList.remove('dragover'));
+canvas.addEventListener('drop', e => {
+  e.preventDefault();
+  canvas.classList.remove('dragover');
+  if (dragType) addBlock(dragType);
+  dragType = null;
+});
+
+// ── 블록 추가 ─────────────────────────────────────────────────────
+function addBlock(type, afterId = null) {
+  const def  = BLOCK_DEFAULTS[type];
+  if (!def) return;
+  const id   = 'blk_' + Date.now();
+  const block = { id, type, html: def.html, props: { ...def.props } };
+
+  if (afterId) {
+    const idx = blocks.findIndex(b => b.id === afterId);
+    blocks.splice(idx + 1, 0, block);
+  } else {
+    blocks.push(block);
+  }
+  renderCanvas();
+  selectBlock(id);
+}
+
+// ── 캔버스 렌더링 ─────────────────────────────────────────────────
+function renderCanvas() {
+  // 빈 힌트
+  document.getElementById('empty-hint').classList.toggle('hidden', blocks.length > 0);
+
+  // 기존 블록 엘리먼트 제거
+  canvas.querySelectorAll('.email-block').forEach(el => el.remove());
+
+  blocks.forEach(block => {
+    const el = document.createElement('div');
+    el.className = 'email-block' + (block.id === selectedId ? ' selected' : '');
+    el.dataset.id = block.id;
+    el.innerHTML = `
+      <div class="block-controls">
+        <button class="bc-btn up" onclick="moveBlock('${block.id}',-1)">▲</button>
+        <button class="bc-btn dn" onclick="moveBlock('${block.id}',1)">▼</button>
+        <button class="bc-btn del" onclick="removeBlock('${block.id}')">✕</button>
+      </div>
+      ${block.html}
+    `;
+    el.addEventListener('click', e => {
+      e.stopPropagation();
+      selectBlock(block.id);
+    });
+    canvas.appendChild(el);
+  });
+}
+
+canvas.addEventListener('click', e => {
+  if (e.target === canvas || e.target.closest('.empty-canvas')) {
+    selectedId = null;
+    renderCanvas();
+    document.getElementById('props-content').innerHTML = '<span style="color:var(--muted);font-size:13px">블록을 선택하세요</span>';
+  }
+});
+
+// ── 블록 선택 ─────────────────────────────────────────────────────
+function selectBlock(id) {
+  selectedId = id;
+  renderCanvas();
+  const block = blocks.find(b => b.id === id);
+  if (!block) return;
+  renderProps(block);
+}
+
+// ── 속성 패널 ─────────────────────────────────────────────────────
+function renderProps(block) {
+  const p = block.props || {};
+  let html = '';
+
+  const row = (label, input) =>
+    `<div class="prop-row"><div class="prop-label">${label}</div>${input}</div>`;
+  const inp = (key, val, type='text') =>
+    `<input class="prop-input" data-key="${key}" type="${type}" value="${escHtml(String(val??''))}" oninput="updateProp('${block.id}','${key}',this.value)">`;
+  const ta = (key, val) =>
+    `<textarea class="prop-textarea" data-key="${key}" oninput="updateProp('${block.id}','${key}',this.value)">${escHtml(String(val??''))}</textarea>`;
+  const color = (key, val) =>
+    `<div class="color-row"><input type="color" value="${val||'#000000'}" oninput="updateProp('${block.id}','${key}',this.value)"><input class="prop-input" style="flex:1" value="${val||''}" oninput="updateProp('${block.id}','${key}',this.value)"></div>`;
+  const sel = (key, val, opts) =>
+    `<select class="prop-select" data-key="${key}" onchange="updateProp('${block.id}','${key}',this.value)">${opts.map(([v,l])=>`<option value="${v}"${val===v?' selected':''}>${l}</option>`).join('')}</select>`;
+
+  // 공통
+  if (p.text !== undefined)     html += row('텍스트', p.code ? '' : ta('text', p.text));
+  if (p.code !== undefined)     html += row('HTML 코드', ta('code', p.code));
+  if (p.href !== undefined)     html += row('링크 URL', inp('href', p.href));
+  if (p.src  !== undefined)     html += row('이미지 URL', inp('src', p.src));
+  if (p.alt  !== undefined)     html += row('대체 텍스트', inp('alt', p.alt));
+  if (p.textColor !== undefined) html += row('글자색', color('textColor', p.textColor));
+  if (p.bgColor   !== undefined) html += row('배경색',  color('bgColor',   p.bgColor));
+  if (p.fontSize  !== undefined) html += row('글자 크기(px)', inp('fontSize', p.fontSize, 'number'));
+  if (p.lineHeight!== undefined) html += row('줄 높이', inp('lineHeight', p.lineHeight));
+  if (p.height    !== undefined) html += row('높이(px)', inp('height', p.height, 'number'));
+  if (p.width     !== undefined) html += row('너비', inp('width', p.width));
+  if (p.borderRadius !== undefined) html += row('모서리 반경', inp('borderRadius', p.borderRadius, 'number'));
+  if (p.align     !== undefined) html += row('정렬', sel('align', p.align, [['left','왼쪽'],['center','가운데'],['right','오른쪽']]));
+  if (p.color     !== undefined) html += row('선 색상', color('color', p.color));
+  if (p.margin    !== undefined) html += row('여백(px)', inp('margin', p.margin, 'number'));
+  if (p.leftText  !== undefined) html += row('왼쪽 내용', ta('leftText', p.leftText));
+  if (p.rightText !== undefined) html += row('오른쪽 내용', ta('rightText', p.rightText));
+
+  // 중복 제거 로직으로 코드 필드가 있으면 텍스트 제거
+  document.getElementById('props-content').innerHTML = html ||
+    `<span style="color:var(--muted);font-size:12px">속성 없음</span>`;
+}
+
+// ── 속성 변경 → HTML 재생성 ────────────────────────────────────────
+function updateProp(blockId, key, value) {
+  const block = blocks.find(b => b.id === blockId);
+  if (!block) return;
+  block.props[key] = value;
+  block.html = rebuildHtml(block.type, block.props);
+  renderCanvas();
+}
+
+function rebuildHtml(type, p) {
+  const esc = s => String(s||'').replace(/"/g, '&quot;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+  const nl2br = s => String(s||'').replace(/\n/g, '<br>');
+  switch(type) {
+    case 'header':
+      return `<table width="100%" cellpadding="0" cellspacing="0" style="background:${p.bgColor};padding:28px 32px"><tr><td style="color:${p.textColor};font-size:${p.fontSize}px;font-weight:700;font-family:sans-serif">${esc(p.text)}</td></tr></table>`;
+    case 'footer':
+      return `<table width="100%" cellpadding="0" cellspacing="0" style="background:${p.bgColor};padding:20px 32px"><tr><td style="color:${p.textColor};font-size:12px;font-family:sans-serif;text-align:center">${nl2br(p.text)}<br><a href="{{unsubscribe_url}}" style="color:${p.textColor}">수신거부</a></td></tr></table>`;
+    case 'divider':
+      return `<table width="100%" cellpadding="0" cellspacing="0"><tr><td style="padding:${p.margin}px 32px"><hr style="border:none;border-top:1px solid ${p.color}"></td></tr></table>`;
+    case 'spacer':
+      return `<table width="100%" cellpadding="0" cellspacing="0"><tr><td style="height:${p.height}px"></td></tr></table>`;
+    case 'heading':
+      return `<table width="100%" cellpadding="0" cellspacing="0"><tr><td style="padding:24px 32px 8px;text-align:${p.align}"><h2 style="margin:0;color:${p.textColor};font-family:sans-serif;font-size:${p.fontSize}px;font-weight:700">${esc(p.text)}</h2></td></tr></table>`;
+    case 'text':
+      return `<table width="100%" cellpadding="0" cellspacing="0"><tr><td style="padding:8px 32px"><p style="margin:0;color:${p.textColor};font-family:sans-serif;font-size:${p.fontSize}px;line-height:${p.lineHeight}">${nl2br(p.text)}</p></td></tr></table>`;
+    case 'image':
+      return `<table width="100%" cellpadding="0" cellspacing="0"><tr><td style="padding:16px 32px;text-align:center"><img src="${p.src}" alt="${esc(p.alt)}" width="${p.width}" style="max-width:100%;border-radius:${p.borderRadius}px"></td></tr></table>`;
+    case 'button':
+      return `<table width="100%" cellpadding="0" cellspacing="0"><tr><td style="padding:16px 32px;text-align:${p.align}"><a href="${p.href}" style="background:${p.bgColor};color:${p.textColor};text-decoration:none;padding:12px 32px;border-radius:${p.borderRadius}px;font-family:sans-serif;font-size:15px;font-weight:600;display:inline-block">${esc(p.text)}</a></td></tr></table>`;
+    case 'html':
+      return `<table width="100%" cellpadding="0" cellspacing="0"><tr><td style="padding:16px 32px">${p.code}</td></tr></table>`;
+    case 'alert-info':
+      return `<table width="100%" cellpadding="0" cellspacing="0"><tr><td style="padding:12px 32px"><div style="background:#eff6ff;border-left:4px solid #3b82f6;padding:14px 18px;border-radius:4px;color:#1e40af;font-family:sans-serif;font-size:14px">${nl2br(p.text)}</div></td></tr></table>`;
+    case 'alert-warn':
+      return `<table width="100%" cellpadding="0" cellspacing="0"><tr><td style="padding:12px 32px"><div style="background:#fffbeb;border-left:4px solid #f59e0b;padding:14px 18px;border-radius:4px;color:#92400e;font-family:sans-serif;font-size:14px">${nl2br(p.text)}</div></td></tr></table>`;
+    case 'two-col':
+      return `<table width="100%" cellpadding="0" cellspacing="0"><tr><td width="50%" style="padding:16px 16px 16px 32px;vertical-align:top;font-family:sans-serif;font-size:14px;color:#374151">${nl2br(p.leftText)}</td><td width="50%" style="padding:16px 32px 16px 16px;vertical-align:top;font-family:sans-serif;font-size:14px;color:#374151">${nl2br(p.rightText)}</td></tr></table>`;
+    case 'var-name':
+      return `<table width="100%" cellpadding="0" cellspacing="0"><tr><td style="padding:8px 32px"><p style="margin:0;color:#374151;font-family:sans-serif;font-size:15px">${nl2br(p.text)}</p></td></tr></table>`;
+    case 'unsubscribe':
+      return `<table width="100%" cellpadding="0" cellspacing="0"><tr><td style="padding:8px 32px;text-align:center"><a href="{{unsubscribe_url}}" style="color:#9ca3af;font-size:12px;font-family:sans-serif">${esc(p.text)}</a></td></tr></table>`;
+    default:
+      return BLOCK_DEFAULTS[type]?.html || '';
+  }
+}
+
+function moveBlock(id, dir) {
+  const idx = blocks.findIndex(b => b.id === id);
+  const newIdx = idx + dir;
+  if (newIdx < 0 || newIdx >= blocks.length) return;
+  [blocks[idx], blocks[newIdx]] = [blocks[newIdx], blocks[idx]];
+  renderCanvas();
+}
+
+function removeBlock(id) {
+  blocks = blocks.filter(b => b.id !== id);
+  if (selectedId === id) { selectedId = null; document.getElementById('props-content').innerHTML = '<span style="color:var(--muted);font-size:13px">블록을 선택하세요</span>'; }
+  renderCanvas();
+}
+
+function clearCanvas() {
+  if (blocks.length && !confirm('캔버스를 초기화하겠습니까?')) return;
+  blocks = []; selectedId = null; renderCanvas();
+}
+
+// ── HTML 생성 ──────────────────────────────────────────────────────
+function buildHtml() {
+  const bg = document.getElementById('canvas-bg').value;
+  return `<!DOCTYPE html>
+<html lang="ko"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>이메일</title></head>
+<body style="margin:0;padding:0;background:#f3f4f6;font-family:sans-serif">
+<table width="100%" cellpadding="0" cellspacing="0" style="background:#f3f4f6;padding:24px 0">
+<tr><td align="center">
+<table width="600" cellpadding="0" cellspacing="0" style="background:${bg};border-radius:8px;overflow:hidden;box-shadow:0 2px 8px rgba(0,0,0,.08)">
+${blocks.map(b => `<tr><td>${b.html}</td></tr>`).join('\n')}
+</table>
+</td></tr>
+</table>
+</body></html>`;
+}
+
+function openPreview() {
+  const html = buildHtml();
+  const iframe = document.getElementById('preview-iframe');
+  iframe.srcdoc = html;
+  document.getElementById('preview-code').textContent = html;
+  document.getElementById('preview-modal').classList.add('open');
+}
+function closePreview() { document.getElementById('preview-modal').classList.remove('open'); }
+function switchPreviewTab(tab, el) {
+  document.querySelectorAll('.p-tab').forEach(t => t.classList.remove('active'));
+  el.classList.add('active');
+  document.getElementById('preview-iframe').style.display = tab==='render'?'block':'none';
+  document.getElementById('preview-code').style.display   = tab==='code'?'block':'none';
+}
+
+function exportHtml() {
+  navigator.clipboard.writeText(buildHtml()).then(() => {
+    document.getElementById('save-status').textContent = '✅ 클립보드에 복사됨';
+    setTimeout(() => document.getElementById('save-status').textContent = '', 2000);
+  });
+}
+
+function updateCanvasBg(val) {
+  canvas.style.background = val;
+  document.getElementById('canvas-bg-hex').value = val;
+  document.getElementById('canvas-bg').value = val;
+}
+
+// ── 서버 저장 ─────────────────────────────────────────────────────
+async function saveTemplate() {
+  const name    = document.getElementById('tpl-name').value.trim();
+  const subject = document.getElementById('tpl-subject').value.trim();
+  if (!name) { alert('템플릿 이름을 입력하세요'); return; }
+
+  const apiKey = localStorage.getItem('notif_api_key') ||
+    prompt('API Key 입력 (저장을 건너뛰려면 취소):');
+  if (!apiKey) { exportHtml(); return; }
+  localStorage.setItem('notif_api_key', apiKey);
+
+  const base = window.location.origin;
+  try {
+    const res = await fetch(`${base}/api/templates`, {
+      method : 'POST',
+      headers: { 'Content-Type':'application/json', Authorization:`Bearer ${apiKey}` },
+      body   : JSON.stringify({
+        name,
+        channel : 'EMAIL',
+        subject : subject || name,
+        body    : buildHtml(),
+        variables: ['name','unsubscribe_url'],
+      }),
+    });
+    const d = await res.json();
+    if (d.success) {
+      document.getElementById('save-status').textContent = `✅ 저장됨 (ID: ${d.data.id})`;
+    } else {
+      document.getElementById('save-status').textContent = `❌ ${d.message}`;
+    }
+  } catch (e) {
+    document.getElementById('save-status').textContent = `❌ ${e.message}`;
+  }
+  setTimeout(() => document.getElementById('save-status').textContent = '', 3000);
+}
+
+function escHtml(s){ return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+
+// ── 기본 템플릿 로드 ──────────────────────────────────────────────
+['header','text','button','divider','unsubscribe','footer'].forEach(t => addBlock(t));
+</script>
+</body>
+</html>
