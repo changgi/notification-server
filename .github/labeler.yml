@@ -1,41 +1,87 @@
-# .github/labeler.yml
-# PR 파일 변경에 따라 자동으로 라벨 추가
+# .github/labeler.yml (actions/labeler v5 형식)
+# PR에서 바뀐 파일에 따라 라벨을 자동으로 붙인다
 
 'feature:sms':
-  - src/services/smsService.js
-  - src/routes/sms.js
-  - src/kakao/**
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'src/services/smsService.js'
+          - 'src/routes/sms.js'
+          - 'src/kakao/**'
 
 'feature:email':
-  - src/services/emailService.js
-  - src/routes/email.js
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'src/services/emailService.js'
+          - 'src/routes/email.js'
 
 'feature:queue':
-  - src/queue/**
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'src/queue/**'
 
 'feature:i18n':
-  - src/i18n/**
-  - src/routes/i18n.js
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'src/i18n/**'
+          - 'src/routes/i18n.js'
 
 'area:infra':
-  - Dockerfile
-  - docker-compose.yml
-  - nginx/**
-  - .github/**
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'Dockerfile'
+          - 'docker-compose*.yml'
+          - 'nginx/**'
+          - 'grafana/**'
+          - '.github/**'
 
 'area:auth':
-  - src/auth/**
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'src/auth/**'
 
 'area:database':
-  - src/db/**
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'src/db/**'
 
 'area:tests':
-  - tests/**
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'tests/**'
+          - 'scripts/**'
 
 'area:docs':
-  - '**/*.md'
-  - src/swagger/**
+  - changed-files:
+      - any-glob-to-any-file:
+          - '**/*.md'
+          - 'src/swagger/**'
 
 'dependencies':
-  - package.json
-  - package-lock.json
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'package.json'
+          - 'package-lock.json'
+
+'feature:ai':
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'src/aicomposer/**'
+          - 'src/sentiment/**'
+          - 'src/sendtime/**'
+          - 'src/prediction/**'
+          - 'src/smartretry/**'
+
+'feature:campaign':
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'src/campaignbuilder/**'
+          - 'src/journey/**'
+          - 'src/ruledsl/**'
+          - 'src/flow/**'
+          - 'src/broadcast/**'
+
+'area:dashboard':
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'src/admin/**'
+          - 'src/designer/**'

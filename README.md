@@ -1,122 +1,140 @@
-# 📨 Notification API Server v33
+# 📨 Notification API Server
 
-> Node.js + Express 기반 엔터프라이즈급 통합 알림 발송 플랫폼
-> v1부터 v33까지 33번의 점진적 개발로 완성된 오픈소스 알림 서버
+[![CI/CD](https://github.com/changgi/notification-server/actions/workflows/ci-cd.yml/badge.svg)](https://github.com/changgi/notification-server/actions/workflows/ci-cd.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+![Node.js](https://img.shields.io/badge/node-%3E%3D18-brightgreen)
+![Version](https://img.shields.io/badge/version-33.0.0-informational)
+
+SMS·이메일·카카오 알림톡을 하나의 API로 발송하고, 템플릿·연락처·캠페인·분석까지 관리하는
+자체 호스팅용 알림 서버입니다. Node.js + Express + SQLite 로 만들었고, v1 부터 v33 까지
+기능을 하나씩 쌓아 올렸습니다.
+
+> **현재 상태를 먼저 알려 드립니다.** 서버는 정상 기동하고 79개 경로 그룹이 모두 응답합니다(스모크 테스트 73/73).
+> 다만 전체 테스트는 298개 중 214개만 통과하며, 외부 발송사(NAVER SENS·SMTP·알리고)와의 실제 연동과
+> 성능은 검증하지 않았습니다. 운영에 쓰기 전에 [알려진 문제](docs/KNOWN-ISSUES.md)와
+> [보안 정책](SECURITY.md)을 꼭 읽어 주세요.
 
 ## 🚀 빠른 시작
 
 ```bash
-npm install && cp .env.example .env
-npm run dev              # 개발 서버
-npm start                # 프로덕션
-docker compose up -d     # Docker 전체 스택
-npm test                 # 테스트
-npm run admin status     # CLI 운영 도구
+git clone https://github.com/changgi/notification-server.git
+cd notification-server
+npm ci
+cp .env.example .env        # MASTER_API_KEY 를 반드시 바꾸세요
+npm run dev
 ```
 
-## 🌐 주요 접근 URL
+Docker 를 쓴다면:
 
-| 서비스 | URL |
-|--------|-----|
-| 🎛 관리자 대시보드 | http://localhost:3000/admin |
-| 📚 Swagger API 문서 | http://localhost:3000/api/docs |
-| 🔮 GraphQL Playground | http://localhost:3000/api/graphql/playground |
-| 📖 OpenAPI 3.0 스펙 | http://localhost:3000/api/openapi/ |
-| 📊 실시간 모니터 | http://localhost:3000/monitor |
-| 🩺 헬스체크 | http://localhost:3000/healthz/full |
+```bash
+cp .env.example .env
+docker compose up -d
+```
 
-## 📊 v33 최종 프로젝트 규모
+Redis 가 없어도 동작합니다(큐 없이 직접 발송). Node.js 18 이상이 필요합니다.
+
+## 🌐 접속 주소
+
+| 화면 | 주소 | 인증 |
+|------|------|------|
+| 관리자 대시보드 | http://localhost:3000/admin | 화면은 공개, API 호출에 키 필요 |
+| Swagger 문서 | http://localhost:3000/api/docs | 공개 |
+| OpenAPI 3.0 스펙 | http://localhost:3000/api/openapi/spec.json | 공개 |
+| GraphQL 플레이그라운드 | http://localhost:3000/api/graphql/playground | 화면은 공개, 쿼리에 admin 키 |
+| 실시간 모니터 | http://localhost:3000/monitor | 공개 |
+| 헬스체크 | http://localhost:3000/healthz/full | 공개 |
+
+API 호출 예:
+
+```bash
+curl -H "Authorization: Bearer $MASTER_API_KEY" http://localhost:3000/api/templates
+```
+
+## ✅ 검증 명령
+
+| 명령 | 내용 | 현재 결과 |
+|------|------|-----------|
+| `npm run check` | 모든 JS 구문 검사 | 183 / 183 |
+| `npm run smoke` | 서버를 띄워 전체 API 그룹 응답·인증 확인 | 73 / 73 |
+| `npm run test:stable` | 항상 통과해야 하는 테스트 | 69 / 69 |
+| `npm test` | 전체 테스트 | 214 / 298 ([실패 내역](docs/KNOWN-ISSUES.md)) |
+
+## 📊 규모 (실측, 2026-12-25)
 
 | 항목 | 수량 |
 |------|------|
-| JS 소스 파일 | **168개** |
-| 전체 JS 코드 | **29,526라인** |
-| API 라우트 그룹 | **70+개** |
-| DB 테이블 | **144개** |
-| 대시보드 페이지 | **80개** |
-| 대시보드 크기 | **418KB** |
-| 테스트 파일 | **12개** (200+ 케이스) |
-| SDK 세대 | v1 · v2 · v3 |
-| CLI 명령어 | **13개** |
+| JS 소스 파일 (src·sdk·cli) | 169개 · 29,578줄 |
+| API 엔드포인트 (라우트 핸들러) | 545개 |
+| 연결된 경로 그룹 | 79개 |
+| DB 테이블 (기동 시 생성) | 136개 |
+| 관리자 대시보드 | 단일 HTML, 80개 화면 |
+| 테스트 | 12개 파일 · 298 케이스 |
+| SDK | v1 · v2 · v3 (Node.js) |
+
+## 🧩 주요 기능
+
+| 영역 | 내용 |
+|------|------|
+| 발송 | SMS(NAVER Cloud SENS), 이메일(SMTP·SendGrid·AWS SES), 카카오 알림톡(알리고), 옴니채널, 예약, 대량 발송 |
+| 콘텐츠 | 템플릿과 버전 관리, 마켓플레이스, 폼 빌더, 콘텐츠 캘린더 |
+| 대상 | 연락처·그룹, 세그먼트, 구독/수신거부, 블록리스트, CSV 임포트 |
+| 자동화 | 발송 플로우, 캠페인 빌더, 발송 규칙, 규칙 DSL, 장애조치 체인 |
+| 분석 | 발송 통계, 딜리버리 리포트, 오픈·클릭 추적, 여정 맵, A/B 분석, FTS5 전문 검색 |
+| AI | 메시지 생성(Claude API), 감성 분석, 발송 시각 추천, 참여 예측 |
+| 운영 | 멀티테넌트·워크스페이스, API Key·스코프, 할당량, 과금, 감사 로그, GDPR, SLA |
+| 인프라 | Bull 큐(Redis), SSE·WebSocket, Prometheus 메트릭, API 게이트웨이, Rate Limit |
 
 ## 📚 문서
 
-**📁 [`docs/`](./docs/) 폴더에 모든 공식 문서가 정리되어 있습니다.**
-
-| 문서 | 설명 |
+| 문서 | 내용 |
 |------|------|
-| [📋 docs/README.md](./docs/README.md) | 문서 센터 인덱스 |
-| [🏗 01-DESIGN.md](./docs/01-DESIGN.md) | 설계 문서 (아키텍처, 5-Layer, ADR) |
-| [📋 02-PLANNING.md](./docs/02-PLANNING.md) | 기획 문서 (비전, v1~v33 이력, 로드맵) |
-| [🚀 03-INFRASTRUCTURE.md](./docs/03-INFRASTRUCTURE.md) | 인프라 문서 (Docker, Nginx, 모니터링) |
-| [📦 04-INSTALLATION.md](./docs/04-INSTALLATION.md) | 설치 문서 (환경 설정, 외부 연동) |
-| [📖 05-USAGE.md](./docs/05-USAGE.md) | 사용 문서 (API·SDK·CLI 예제) |
-| [📑 06-API-REFERENCE.md](./docs/06-API-REFERENCE.md) | API 상세 스펙 |
+| [docs/README.md](docs/README.md) | 문서 안내 |
+| [01-DESIGN.md](docs/01-DESIGN.md) | 아키텍처, 데이터 모델, 설계 결정(ADR) |
+| [02-PLANNING.md](docs/02-PLANNING.md) | 기획 의도, 버전별 이력, 로드맵 |
+| [03-INFRASTRUCTURE.md](docs/03-INFRASTRUCTURE.md) | Docker, Nginx, 모니터링, 백업 |
+| [04-INSTALLATION.md](docs/04-INSTALLATION.md) | 설치, 환경 변수, 외부 서비스 연동 |
+| [05-USAGE.md](docs/05-USAGE.md) | API·SDK·CLI 사용법 |
+| [06-API-REFERENCE.md](docs/06-API-REFERENCE.md) | 엔드포인트 설명 |
+| [KNOWN-ISSUES.md](docs/KNOWN-ISSUES.md) | **알려진 문제, 문서와 코드의 불일치** |
+| [PROJECT_OVERVIEW.html](PROJECT_OVERVIEW.html) | 전체 구성을 한 화면에 정리한 HTML (내려받아 브라우저로 열기) |
 
-**🎨 시각 자료:** [`PROJECT_OVERVIEW.html`](./PROJECT_OVERVIEW.html) — 프로젝트 전체 구성 인터랙티브 문서
+문서의 요청·응답 예시 중 일부는 실제 구현과 다릅니다. 정확한 계약은 서버가 생성하는
+`/api/openapi/spec.json` 을 기준으로 삼아 주세요.
 
-## 📖 v1~v33 기능 히스토리
-
-| 버전 | 주요 기능 |
-|------|----------|
-| v1~v11 | SMS/이메일/카카오 기본, 템플릿, 예약, 수신거부, Webhook, 큐, i18n, 브로드캐스트, A/B, CI/CD |
-| v12~v15 | 구독/할당량, 이벤트 버스, 통합 분석, 장애조치, 개인화, 플로우, 감사 로그, 헬스체크 |
-| v16~v20 | 딜리버리 리포트, 빌링, E2E 테스트, 알림 센터, 멀티 프로바이더, FTS5, 옴니채널, 규칙 엔진, 세그먼트, SSE, 템플릿 버전 |
-| v21~v25 | GraphQL, GDPR, SLA, 발송 시각 최적화, 감성 분석, 수신함, 스레드, 플러그인, 파이프라인, CLI, 커스텀 메트릭, 워크스페이스 |
-| v26~v30 | 협업 알림, 마켓플레이스, 웹훅 디버거, AI 메시지 생성, 예측, 스마트 재발송, 스트리밍, 고급 Export, 시스템 모니터, 연락처 임포트, 폼 빌더, 알림센터 v2, API 게이트웨이, Rate Limit v2 |
-| v31~v33 | 캠페인 빌더, 여정 맵, 베이지안 A/B 분석, 콘텐츠 캘린더, 시뮬레이터, 위젯 엔진, 과금 v2, 알림 규칙 DSL, OpenAPI 3.0 자동 생성 |
-
-## 🏗 핵심 기술 스택
-
-**런타임 & 프레임워크**
-- Node.js 18+ / Express 4
-- better-sqlite3 (WAL 모드, FTS5)
-- Bull + ioredis (메시지 큐)
-
-**프로바이더**
-- NAVER Cloud SENS (SMS, HMAC-SHA256)
-- Nodemailer + SendGrid + AWS SES (이메일)
-- 알리고 (카카오 알림톡/친구톡)
-- Anthropic Claude API (AI)
-
-**인프라**
-- Docker + docker-compose + Nginx
-- Prometheus + Grafana 모니터링
-- GitHub Actions CI/CD
-- Socket.io + SSE (실시간)
-- Jest + Supertest (테스트)
-
-## 📁 파일 구조
+## 📁 구조
 
 ```
 notification-server/
-├── 📋 PROJECT_OVERVIEW.html   # 프로젝트 시각 문서 (84KB)
-├── 📚 docs/                   # 공식 문서 (7개 MD)
-├── 📦 package.json
-├── 🐳 Dockerfile
-├── 🐳 docker-compose.yml
-├── ⚙️ .env.example
-├── 📜 README.md              # 이 파일
-├── src/                       # 소스 코드 (168개 JS, 89개 모듈)
-│   ├── index.js              # 메인 서버
-│   ├── admin/dashboard.html  # 관리자 SPA (418KB, 80 페이지)
-│   ├── routes/               # 71개 라우트 파일
-│   ├── services/             # SMS·이메일 발송
-│   ├── db/                   # database.js, repository.js
-│   └── [89개 도메인 모듈]      # auth, templates, flow, ...
-├── sdk/                       # 클라이언트 SDK (v1·v2·v3)
-├── cli/notif-admin.js         # 운영 CLI (13개 명령어)
-├── tests/                     # 12개 테스트 파일 (200+ 케이스)
-├── plugins/                   # 플러그인 디렉토리
-├── grafana/                   # Grafana 대시보드
-├── nginx/nginx.conf           # Nginx 설정
-└── .github/workflows/         # GitHub Actions
+├── src/
+│   ├── index.js              # 서버 진입점 (라우터 연결)
+│   ├── routes/               # 라우터 71개
+│   ├── db/                   # database.js, dbPath.js, repository.js
+│   ├── auth/                 # API Key 인증
+│   ├── admin/dashboard.html  # 관리자 대시보드
+│   └── <도메인>/              # 서비스 모듈 (sms, templates, campaignbuilder, …)
+├── sdk/                      # Node.js 클라이언트 SDK v1·v2·v3
+├── cli/notif-admin.js        # 운영 CLI (npm run admin <명령>)
+├── scripts/                  # check-syntax.js, smoke.js
+├── tests/                    # Jest 테스트
+├── docs/                     # 문서
+├── nginx/ · grafana/         # 리버스 프록시·대시보드 설정
+├── Dockerfile · docker-compose.yml · docker-compose.monitoring.yml
+└── .github/                  # CI, 이슈·PR 템플릿, Dependabot
 ```
+
+## 🤝 기여
+
+[CONTRIBUTING.md](CONTRIBUTING.md) 를 읽어 주세요. 지금 가장 도움이 되는 일은
+실패하는 테스트를 줄이는 것입니다. 보안 문제는 [SECURITY.md](SECURITY.md) 의 절차로 알려 주세요.
+
+## 📝 변경 이력
+
+[CHANGELOG.md](CHANGELOG.md)
 
 ## 🛡 라이선스
 
-**MIT License** — 상업 이용 가능
+[MIT](LICENSE) © 2026 Song Chang-gi
 
 ---
 
-**✝️ Soli Deo Gloria** — 오직 하나님께 영광
+*Soli Deo Gloria*

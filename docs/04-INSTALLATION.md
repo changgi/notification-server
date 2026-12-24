@@ -59,7 +59,7 @@
 ### 3.1 프로젝트 클론
 
 ```bash
-git clone https://github.com/your-org/notification-server.git
+git clone https://github.com/changgi/notification-server.git
 cd notification-server
 ```
 
@@ -330,7 +330,7 @@ RATE_LIMIT_MAX=600
 
 ### 7.1 자동 초기화
 
-서버 시작 시 `index.js`에서 `init*Tables()` 함수들이 실행되어 **144개 테이블**을 생성합니다.
+서버 시작 시 `index.js`에서 `init*Tables()` 함수들이 실행되어 **136개 테이블**을 생성합니다.
 
 ### 7.2 초기 데이터 생성 (시드)
 
@@ -553,7 +553,7 @@ grep "SMS 발송 실패" logs/combined.log
 
 ### 10.4 지원 및 도움말
 
-- GitHub Issues: https://github.com/your-org/notification-server/issues
+- GitHub Issues: https://github.com/changgi/notification-server/issues
 - 이메일: support@your-domain.com
 - Swagger 문서: http://localhost:3000/api/docs
 

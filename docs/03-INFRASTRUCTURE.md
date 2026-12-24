@@ -65,7 +65,10 @@
 | 네트워크 | 100 Mbps | 1 Gbps | 10 Gbps |
 | 일일 발송량 | 1만 건 | 10만 건 | 100만+ 건 |
 
-### 1.3 실제 벤치마크
+### 1.3 성능 목표 (미측정)
+
+> ⚠️ 아래 수치는 **측정값이 아니라 설계 목표**입니다. 부하 테스트는 아직 수행하지 않았습니다.
+> 실제 도입 전에는 대상 환경에서 직접 측정하세요.
 
 단일 서버 (4 vCPU, 8GB RAM, SSD) 기준:
 
@@ -588,15 +591,15 @@ jobs:
       
       - name: Build Docker image
         run: |
-          docker build -t ghcr.io/your-org/notification-server:${{ github.sha }} .
-          docker tag ghcr.io/your-org/notification-server:${{ github.sha }} \
-                     ghcr.io/your-org/notification-server:latest
+          docker build -t ghcr.io/changgi/notification-server:${{ github.sha }} .
+          docker tag ghcr.io/changgi/notification-server:${{ github.sha }} \
+                     ghcr.io/changgi/notification-server:latest
       
       - name: Push to Registry
         run: |
           echo ${{ secrets.GITHUB_TOKEN }} | docker login ghcr.io -u ${{ github.actor }} --password-stdin
-          docker push ghcr.io/your-org/notification-server:${{ github.sha }}
-          docker push ghcr.io/your-org/notification-server:latest
+          docker push ghcr.io/changgi/notification-server:${{ github.sha }}
+          docker push ghcr.io/changgi/notification-server:latest
 
   deploy:
     needs: build

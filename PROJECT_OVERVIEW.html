@@ -266,15 +266,15 @@
     <div class="hero-badge">📨 NOTIFICATION API SERVER</div>
     <h1 class="hero-title">v33 — 전체 프로젝트 구성 가이드</h1>
     <p class="hero-sub">Node.js + Express 기반 엔터프라이즈급 통합 알림 플랫폼.<br>
-    v1부터 v33까지 33번의 점진적 개발로 완성된 국내 최대 규모 알림 서버 오픈소스.</p>
+    v1부터 v33까지 33번의 점진적 개발로 확장해 온 오픈소스 알림 서버.</p>
     <div class="kpi-grid">
-      <div class="kpi"><div class="kpi-val">168</div><div class="kpi-label">JS 소스 파일</div></div>
-      <div class="kpi"><div class="kpi-val">29,526</div><div class="kpi-label">코드 라인 수</div></div>
+      <div class="kpi"><div class="kpi-val">169</div><div class="kpi-label">JS 소스 파일</div></div>
+      <div class="kpi"><div class="kpi-val">29,578</div><div class="kpi-label">코드 라인 수</div></div>
       <div class="kpi"><div class="kpi-val">70+</div><div class="kpi-label">API 라우트 그룹</div></div>
-      <div class="kpi"><div class="kpi-val">144</div><div class="kpi-label">DB 테이블</div></div>
+      <div class="kpi"><div class="kpi-val">136</div><div class="kpi-label">DB 테이블</div></div>
       <div class="kpi"><div class="kpi-val">80</div><div class="kpi-label">대시보드 페이지</div></div>
       <div class="kpi"><div class="kpi-val">418KB</div><div class="kpi-label">대시보드 크기</div></div>
-      <div class="kpi"><div class="kpi-val">12</div><div class="kpi-label">테스트 파일 (200+ 케이스)</div></div>
+      <div class="kpi"><div class="kpi-val">12</div><div class="kpi-label">테스트 파일 (298 케이스)</div></div>
       <div class="kpi"><div class="kpi-val">33</div><div class="kpi-label">개발 버전</div></div>
     </div>
   </div>
@@ -293,7 +293,7 @@
       <a href="#structure"   class="toc-item"><span class="toc-num">03</span> 파일 구조</a>
       <a href="#services"    class="toc-item"><span class="toc-num">04</span> 서비스 모듈 (89개)</a>
       <a href="#routes"      class="toc-item"><span class="toc-num">05</span> API 라우트 전체 목록</a>
-      <a href="#database"    class="toc-item"><span class="toc-num">06</span> DB 테이블 (144개)</a>
+      <a href="#database"    class="toc-item"><span class="toc-num">06</span> DB 테이블 (136개)</a>
       <a href="#dashboard"   class="toc-item"><span class="toc-num">07</span> 대시보드 페이지 (80개)</a>
       <a href="#sdk"         class="toc-item"><span class="toc-num">08</span> SDK & CLI</a>
       <a href="#tests"       class="toc-item"><span class="toc-num">09</span> 테스트 & CI/CD</a>
@@ -322,7 +322,7 @@
 
       <a href="docs/01-DESIGN.md" class="card" style="text-decoration:none;color:inherit;border-color:rgba(99,102,241,.3)">
         <div class="card-head"><span class="card-icon">🏗</span><span class="card-name">01-DESIGN.md</span></div>
-        <div class="card-desc">설계 문서 — Modular Monolith 철학, 5-Layer 아키텍처, 144개 DB 테이블 관계, 이벤트 버스 흐름, 6개 ADR.</div>
+        <div class="card-desc">설계 문서 — Modular Monolith 철학, 5-Layer 아키텍처, 136개 DB 테이블 관계, 이벤트 버스 흐름, 6개 ADR.</div>
         <div class="tags"><span class="tag tag-v">설계</span><span class="tag">681 줄</span></div>
       </a>
 
@@ -496,7 +496,7 @@
         <tr><td>메트릭</td><td><span class="mono">prom-client</span></td><td>Prometheus 메트릭 수집</td><td>v12</td></tr>
         <tr><td>검증</td><td><span class="mono">Joi</span></td><td>요청 스키마 검증</td><td>v9</td></tr>
         <tr><td>로깅</td><td><span class="mono">Winston</span></td><td>구조화된 로그, 파일 로테이션</td><td>v4</td></tr>
-        <tr><td>테스트</td><td><span class="mono">Jest + Supertest</span></td><td>유닛·통합·E2E 테스트 (200+)</td><td>v11</td></tr>
+        <tr><td>테스트</td><td><span class="mono">Jest + Supertest</span></td><td>유닛·통합·E2E 테스트 (298 케이스)</td><td>v11</td></tr>
         <tr><td>컨테이너</td><td><span class="mono">Docker + docker-compose</span></td><td>프로덕션 배포</td><td>v11</td></tr>
         <tr><td>CI/CD</td><td><span class="mono">GitHub Actions</span></td><td>자동 테스트·빌드·배포</td><td>v11</td></tr>
         <tr><td>AI</td><td><span class="mono">Claude API (claude-sonnet-4)</span></td><td>AI 메시지 생성, 감성 분석, 번역</td><td>v22</td></tr>
@@ -652,7 +652,7 @@ notification-server/
     <div class="section-header">
       <span class="section-icon">🧩</span>
       <h2 class="section-title">서비스 모듈</h2>
-      <span class="section-count">89개 디렉토리 · 168개 JS 파일</span>
+      <span class="section-count">89개 디렉토리 · 169개 JS 파일</span>
     </div>
     <div class="card-grid">
 
@@ -896,7 +896,7 @@ notification-server/
     <div class="section-header">
       <span class="section-icon">🗄️</span>
       <h2 class="section-title">SQLite DB 테이블 구성</h2>
-      <span class="section-count">144개 테이블</span>
+      <span class="section-count">136개 테이블</span>
     </div>
 
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:24px">
@@ -1295,7 +1295,7 @@ notification-server/
     </div>
     <div style="display:flex;gap:12px">
       <span class="badge badge-green">✅ 문법 검사 완료</span>
-      <span class="badge badge-cyan">🔬 테스트 200+</span>
+      <span class="badge badge-cyan">🔬 테스트 298건 (통과 214)</span>
       <span class="badge badge-purple">📖 OpenAPI 3.0</span>
     </div>
     <div style="font-size:12px;color:var(--muted);font-style:italic">Soli Deo Gloria 🙏</div>

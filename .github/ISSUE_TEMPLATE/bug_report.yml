@@ -1,0 +1,59 @@
+name: 🐛 버그 신고
+description: 동작이 기대와 다를 때 알려 주세요
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        신고 전에 [알려진 문제](../blob/main/docs/KNOWN-ISSUES.md)를 먼저 확인해 주세요.
+        **API Key, 전화번호, 이메일 등 개인정보·비밀값은 지우고 올려 주세요.**
+  - type: textarea
+    id: what
+    attributes:
+      label: 무슨 일이 일어났나요?
+      description: 실제 결과와 기대한 결과를 함께 적어 주세요.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: 재현 방법
+      placeholder: |
+        1. `npm run dev` 로 서버 기동
+        2. `curl -X POST .../api/sms/send ...`
+        3. 500 응답
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: 관련 영역
+      options:
+        - 발송 (SMS / 이메일 / 카카오)
+        - 템플릿 / 연락처 / 세그먼트
+        - 캠페인 / 자동화 / DSL
+        - 분석 / 검색
+        - AI 기능
+        - 관리자 대시보드
+        - SDK / CLI
+        - 인프라 (Docker / CI / 모니터링)
+        - 문서
+        - 기타
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: 버전 / 커밋
+      placeholder: v33.0.0 또는 커밋 해시
+  - type: input
+    id: env
+    attributes:
+      label: 실행 환경
+      placeholder: "예: Windows 11, Node 20.11, Docker 사용 안 함, Redis 없음"
+  - type: textarea
+    id: logs
+    attributes:
+      label: 로그 / 오류 메시지
+      render: shell
