@@ -6,6 +6,7 @@ const Database = require('better-sqlite3');
 const path     = require('path');
 const crypto   = require('crypto');
 const logger   = require('../utils/logger');
+const { safeFetch } = require('../utils/safeFetch');
 
 const DB_PATH = require('../db/dbPath');
 const getDb   = () => new Database(DB_PATH);
@@ -194,7 +195,7 @@ async function deliverWebhook(wh, body) {
     headers['X-Webhook-Signature'] = `sha256=${sig}`;
   }
   try {
-    const res  = await fetch(wh.url, { method: 'POST', headers, body, signal: controller.signal });
+    const res  = await safeFetch(wh.url, { method: 'POST', headers, body, signal: controller.signal });
     const text = await res.text().catch(() => '');
     if (!res.ok) throw new Error(`HTTP ${res.status}: ${text.slice(0, 200)}`);
     return { status: res.status, text: text.slice(0, 500) };

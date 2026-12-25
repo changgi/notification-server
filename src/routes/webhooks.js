@@ -150,8 +150,18 @@ router.post('/ses', express.json({ type: ['application/json', 'text/plain'] }), 
   // SNS 구독 확인 (최초 1회)
   if (messageType === 'SubscriptionConfirmation') {
     const axios = require('axios');
+    // 이 경로는 인증 없이 열려 있다. 본문의 주소를 그대로 호출하면 누구든 서버가 임의의 주소로
+    // 요청을 보내게 할 수 있으므로, AWS SNS 의 구독 확인 주소 형식일 때만 호출한다.
+    let confirmUrl;
+    try { confirmUrl = new URL(String(body && body.SubscribeURL)); } catch { confirmUrl = null; }
+    const isSns = confirmUrl && confirmUrl.protocol === 'https:' && !confirmUrl.username && !confirmUrl.port
+      && /^sns\.[a-z0-9-]+\.amazonaws\.com(\.cn)?$/.test(confirmUrl.hostname);
+    if (!isSns) {
+      logger.warn('SNS 구독 확인 주소가 AWS SNS 형식이 아니어서 무시합니다', { host: confirmUrl && confirmUrl.hostname });
+      return res.status(400).json({ success: false, message: 'SubscribeURL 이 AWS SNS 주소가 아닙니다' });
+    }
     try {
-      await axios.get(body.SubscribeURL);
+      await axios.get(confirmUrl.href, { maxRedirects: 0 });
       logger.info('SNS 구독 확인 완료', { topicArn: body.TopicArn });
     } catch (err) {
       logger.error('SNS 구독 확인 실패', { error: err.message });

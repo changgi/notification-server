@@ -13,6 +13,7 @@ const Database = require('better-sqlite3');
 const path     = require('path');
 const crypto   = require('crypto');
 const logger   = require('../utils/logger');
+const { safeFetch } = require('../utils/safeFetch');
 
 const DB_PATH = require('../db/dbPath');
 const getDb   = () => new Database(DB_PATH);
@@ -279,8 +280,14 @@ async function _executeActions(ast, context, tenantId, rule) {
           break;
         }
         case 'webhook': {
-          await fetch(action.url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(context) }).catch(() => {});
-          actionResults.push({ type: 'webhook', url: action.url, ok: true });
+          try {
+            const res = await safeFetch(action.url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(context) });
+            actionResults.push({ type: 'webhook', url: action.url, ok: res.ok, status: res.status });
+            if (!res.ok) status = 'partial';
+          } catch (e) {
+            status = 'partial';
+            actionResults.push({ type: 'webhook', url: action.url, ok: false, error: e.message });
+          }
           break;
         }
         default:

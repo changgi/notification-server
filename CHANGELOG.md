@@ -45,6 +45,9 @@ GitHub 공개 준비. 서버를 실제로 띄우고 테스트·정적 점검 도
 - SQL 문자열 조립에 사용자 입력이 섞이던 6곳 수정 (대량발송·내보내기·추적의 LIMIT, 감사 로그 기간, 위젯, 발송 규칙)
 - 잘못된 키에 401 을 돌려주고, 접속 로그에서 `api_key` 쿼리 값을 가림
 - SMTP TLS 인증서 검증을 켬 (`SMTP_TLS_REJECT_UNAUTHORIZED=false` 로만 끌 수 있음)
+- **SSRF 차단.** 웹훅·캠페인 webhook 노드·규칙 `call`·웹훅 디버거가 내부망 주소로 요청하지 않는다 (`src/utils/safeFetch.js`,
+  사내 서버는 `WEBHOOK_ALLOWED_HOSTS`). 인증 없는 SNS 구독 확인 경로는 AWS SNS 주소만 호출한다
+- 의존성: `nodemailer` 6 → 11, `multer` 1 → 2 (권고 해소). **Node.js 20 이상 필요**
 
 ### Changed
 - 직접 발송 API 가 테넌트 일일 한도를 확인한다 (초과 시 429 `QUOTA_EXCEEDED`)
@@ -60,8 +63,9 @@ GitHub 공개 준비. 서버를 실제로 띄우고 테스트·정적 점검 도
 - 검증 도구: `npm run verify` (= `check` · `lint` · `check:sql` · `check:docs` · `test` · `smoke`)
   - `check:sql` — 코드의 모든 SQL 을 실제 스키마에 대해 준비해 본다
   - `check:docs` — 문서·SDK·CLI·관리 화면의 경로와 환경 변수 이름을 실제 코드와 대조한다
-- 테스트 298 → 407 (전부 통과). 실제 스키마를 쓰는 테스트 환경(`tests/helpers/`),
-  전송 계층만 대체하는 `delivery.test.js`, `security.test.js`, `ownership.test.js`, `jobScheduler.test.js`
+- 테스트 298 → 457 (전부 통과). 실제 스키마를 쓰는 테스트 환경(`tests/helpers/`),
+  전송 계층만 대체하는 `delivery.test.js`, 로컬 SMTP 서버로 실제 전송하는 `smtp.e2e.test.js`,
+  테넌트 조회 누출 전수 검사 `tenantLeak.test.js`, `security.test.js`, `ownership.test.js`, `ssrf.test.js`, `jobScheduler.test.js`
 - `GET /` 서버 정보, `GET /api/contacts/groups/:id/members`, `POST /api/contacts/groups/:id/broadcast`
 - `package-lock.json` (없어서 `npm ci`, Docker 빌드, CI 가 실패했음)
 - LICENSE, CONTRIBUTING, CODE_OF_CONDUCT, SECURITY, 이슈·PR 템플릿, Dependabot 설정, `docs/KNOWN-ISSUES.md`

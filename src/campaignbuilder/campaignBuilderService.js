@@ -7,6 +7,7 @@ const Database = require('better-sqlite3');
 const path     = require('path');
 const crypto   = require('crypto');
 const logger   = require('../utils/logger');
+const { safeFetch } = require('../utils/safeFetch');
 
 const DB_PATH = require('../db/dbPath');
 const getDb   = () => new Database(DB_PATH);
@@ -245,7 +246,7 @@ async function executeNextNode(enrollmentId, tenantId = 'default') {
         break;
       }
       case 'webhook': {
-        const res = await fetch(node.config?.url, { method: node.config?.method || 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ recipient: enr.recipient, variables, campaignId: enr.campaign_id }) });
+        const res = await safeFetch(node.config?.url, { method: node.config?.method || 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ recipient: enr.recipient, variables, campaignId: enr.campaign_id }) });
         result = { status: res.status };
         break;
       }

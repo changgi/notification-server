@@ -12,7 +12,7 @@ cp .env.example .env      # MASTER_API_KEY 는 꼭 바꾸세요
 npm run dev               # http://localhost:3000/admin
 ```
 
-Redis 가 없어도 서버는 뜹니다(큐 대신 직접 발송). Node.js 18 이상이 필요합니다.
+Redis 가 없어도 서버는 뜹니다(큐 대신 직접 발송). Node.js 20 이상이 필요합니다.
 
 ## 변경 전에 돌려 볼 것
 

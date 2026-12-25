@@ -285,6 +285,7 @@ TRACKING_BASE_URL=https://your-domain.com   # 추적 링크에 쓰일, 외부에
 METRICS_ALLOWED_IPS=127.0.0.1,::1    # /metrics 에 접근할 수 있는 IP
 METRICS_AUTH_TOKEN=                  # 설정하면 Bearer 토큰으로도 /metrics 접근 허용
 SOCKET_CORS_ORIGIN=*                 # WebSocket 허용 출처. 운영에서는 실제 도메인으로 좁히세요.
+WEBHOOK_ALLOWED_HOSTS=               # 웹훅을 보낼 수 있는 내부망 호스트 (쉼표 구분). 기본은 내부망 주소 전부 거부
 ```
 
 ---
