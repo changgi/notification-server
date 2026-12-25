@@ -172,72 +172,77 @@ volumes:
 
 ## 5. 환경 변수 설정
 
-`.env` 파일의 주요 설정 항목입니다.
+`.env` 파일의 설정 항목입니다. **아래 이름은 코드가 실제로 읽는 이름**이며, `.env.example` 과 같습니다.
+쓰지 않는 발송 채널의 값은 비워 두면 됩니다 (해당 채널로 보낼 때만 오류가 납니다).
 
 ### 5.1 서버 기본 설정
 
 ```bash
-# 서버 포트 (기본 3000)
-PORT=3000
-
-# 실행 환경 (development | production | test)
-NODE_ENV=development
-
-# 서버 공개 URL (이메일 링크, 웹훅 URL 생성에 사용)
-PUBLIC_URL=http://localhost:3000
-
-# 로그 레벨 (error | warn | info | debug)
-LOG_LEVEL=info
+PORT=3000                    # 서버 포트
+NODE_ENV=development         # development | production | test
+LOG_LEVEL=info               # error | warn | info | debug
+RATE_LIMIT_PER_MINUTE=300    # IP 당 분당 요청 한도 (/api/*)
 ```
 
-### 5.2 데이터베이스
+### 5.2 마스터 API Key
 
 ```bash
-# SQLite 파일 경로
-DB_PATH=./data/notifications.db
-
-# WAL 모드 활성화 (동시성 향상)
-DB_WAL=true
+MASTER_API_KEY=여기에-32자-이상의-무작위-문자열
 ```
 
-### 5.3 Redis (Bull 큐용)
+- 생성 예: `openssl rand -hex 32`
+- `NODE_ENV=production` 에서 이 값이 없거나 예시 값 그대로면 **서버가 시작되지 않습니다.**
+- 개발 환경에서 비워 두면 시작할 때마다 임시 키를 만들어 콘솔에 한 번 출력합니다.
+
+### 5.3 데이터베이스
 
 ```bash
-REDIS_HOST=localhost
-REDIS_PORT=6379
-REDIS_PASSWORD=
-REDIS_DB=0
+DB_PATH=./data/notifications.db   # SQLite 파일 경로 (생략 시 이 값)
 ```
 
-### 5.4 SMS 발송 (NAVER Cloud SENS)
+### 5.4 Redis (Bull 큐용, 선택)
 
 ```bash
-NAVER_SENS_ACCESS_KEY=your-access-key
-NAVER_SENS_SECRET_KEY=your-secret-key
-NAVER_SENS_SERVICE_ID=ncp:sms:kr:...
-NAVER_SENS_FROM=01012345678
+REDIS_URL=redis://localhost:6379      # 비밀번호·DB 번호는 URL 에: redis://:password@host:6379/0
+QUEUE_CONCURRENCY=5                   # 워커 동시 처리 수
+INLINE_WORKER=true                    # true: 서버 프로세스가 워커를 겸함 / false: npm run worker 를 따로 실행
 ```
 
-가입 및 설정 방법은 [6.1 NAVER Cloud SENS](#61-naver-cloud-sens)를 참고하세요.
+Redis 가 없어도 서버는 뜹니다. 이때 큐를 쓰는 경로는 곧바로 발송합니다.
 
-### 5.5 이메일 발송
+### 5.5 SMS 발송 (NAVER Cloud SENS)
+
+```bash
+NAVER_ACCESS_KEY=your-access-key
+NAVER_SECRET_KEY=your-secret-key
+NAVER_SERVICE_ID=ncp:sms:kr:...
+NAVER_SENDER_PHONE=01012345678      # 사전 등록된 발신번호
+```
+
+### 5.6 이메일 발송
+
+요청의 `provider` 값(`smtp` 기본 / `sendgrid` / `ses`)에 따라 해당 설정을 씁니다.
 
 #### 옵션 A: SMTP (Nodemailer)
 
 ```bash
 SMTP_HOST=smtp.gmail.com
 SMTP_PORT=587
-SMTP_SECURE=false
+SMTP_SECURE=false                    # 465 포트면 true
 SMTP_USER=your-email@gmail.com
 SMTP_PASS=your-app-password
-SMTP_FROM=noreply@your-domain.com
+SMTP_FROM_NAME=보내는 이름
+SMTP_FROM_EMAIL=noreply@your-domain.com
+# SMTP_TLS_REJECT_UNAUTHORIZED=false # 사설 인증서를 쓰는 내부 릴레이에서만. 기본은 인증서를 검증합니다.
 ```
 
 #### 옵션 B: SendGrid
 
 ```bash
 SENDGRID_API_KEY=SG.your-api-key
-SENDGRID_FROM=noreply@your-domain.com
+SENDGRID_FROM_EMAIL=noreply@your-domain.com
+SENDGRID_FROM_NAME=보내는 이름
+SENDGRID_WEBHOOK_KEY=                # 수신 웹훅 서명 검증용 (선택)
 ```
 
 #### 옵션 C: AWS SES
@@ -246,44 +251,40 @@ SENDGRID_FROM=noreply@your-domain.com
 AWS_REGION=ap-northeast-2
 AWS_ACCESS_KEY_ID=your-access-key
 AWS_SECRET_ACCESS_KEY=your-secret-key
-AWS_SES_FROM=noreply@your-domain.com
+AWS_SES_FROM_EMAIL=noreply@your-domain.com
+AWS_SES_FROM_NAME=보내는 이름
 ```
 
-### 5.6 카카오 알림톡 (알리고)
+### 5.7 카카오 알림톡 (알리고 중계)
 
 ```bash
-ALIGO_API_KEY=your-api-key
-ALIGO_USER_ID=your-user-id
-ALIGO_SENDER_KEY=your-sender-key
-ALIGO_SENDER=01012345678
+KAKAO_API_KEY=your-aligo-api-key
+KAKAO_USER_ID=your-aligo-user-id
+KAKAO_SENDER_KEY=your-kakao-sender-key
+KAKAO_SENDER_PHONE=01012345678
 ```
 
-### 5.7 API Key
-
-```bash
-# 마스터 API Key (관리자용, 초기 세팅)
-MASTER_API_KEY=change-this-to-long-random-string-32chars
-
-# 토큰 서명용 시크릿
-API_SECRET=change-this-secret-for-hmac
-```
-
-### 5.8 AI (Claude API)
+### 5.8 AI 문안 생성 (Claude API, 선택)
 
 ```bash
 ANTHROPIC_API_KEY=sk-ant-...
-AI_MODEL=claude-sonnet-4-20250514
+AI_MODEL=claude-sonnet-5-6           # 생략 시 이 값
 ```
 
-### 5.9 CORS 및 Rate Limit
+키가 없으면 외부로 요청하지 않고 내장 기본 문안으로 대신합니다.
+
+### 5.9 알림·리포트·추적·메트릭 (선택)
 
 ```bash
-# CORS 허용 도메인 (콤마 구분)
-CORS_ORIGINS=http://localhost:3000,https://your-domain.com
-
-# 전역 Rate Limit (분당 요청 수)
-RATE_LIMIT_WINDOW_MS=60000
-RATE_LIMIT_MAX=600
+ALERT_SLACK_WEBHOOK=                 # 발송 실패가 임계치를 넘으면 알릴 Slack 웹훅
+ALERT_EMAIL=                         # 같은 알림을 받을 메일
+ALERT_FAIL_THRESHOLD=5
+REPORT_EMAIL=                        # 일간·주간 리포트 수신 메일
+TRACKING_ENABLED=true                # 이메일 오픈·클릭 추적
+TRACKING_BASE_URL=https://your-domain.com   # 추적 링크에 쓰일, 외부에서 접근 가능한 서버 주소
+METRICS_ALLOWED_IPS=127.0.0.1,::1    # /metrics 에 접근할 수 있는 IP
+METRICS_AUTH_TOKEN=                  # 설정하면 Bearer 토큰으로도 /metrics 접근 허용
+SOCKET_CORS_ORIGIN=*                 # WebSocket 허용 출처. 운영에서는 실제 도메인으로 좁히세요.
 ```
 
 ---
@@ -320,7 +321,7 @@ RATE_LIMIT_MAX=600
 1. https://console.anthropic.com 계정 생성
 2. API Keys → Create Key
 3. 크레딧 충전 (최소 $5)
-4. `ANTHROPIC_API_KEY` 환경 변수 설정
+4. `ANTHROPIC_API_KEY` 환경 변수 설정 (실제 키로 호출해 본 적은 없습니다 → [KNOWN-ISSUES](KNOWN-ISSUES.md))
 
 ---
 
@@ -368,7 +369,8 @@ cp data/notifications.db data/notifications_$(date +%Y%m%d).db
 ```bash
 NODE_ENV=production
 LOG_LEVEL=warn
-PUBLIC_URL=https://notifications.your-domain.com
+MASTER_API_KEY=<openssl rand -hex 32 로 만든 값>
+TRACKING_BASE_URL=https://notifications.your-domain.com
 ```
 
 ### 8.2 SSL/TLS 설정 (Nginx + Let's Encrypt)

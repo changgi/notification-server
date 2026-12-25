@@ -2,6 +2,7 @@
 const axios   = require('axios');
 const crypto  = require('crypto');
 const logger  = require('../utils/logger');
+const { assertNotBlocked } = require('../services/optOutGate');
 
 const KAKAO_BASE = 'https://kakaoapi.aligo.in'; // 알리고 카카오 API (대안: 솔라피, NHN Cloud)
 
@@ -39,6 +40,7 @@ async function getToken() {
  * @param {string} [params.fallbackContent] - 대체 SMS 내용 (없으면 템플릿 내용 사용)
  */
 async function sendAlimtalk({ to, templateCode, variables = {}, fallbackSms = true, fallbackContent }) {
+  assertNotBlocked('SMS', to);
   const apiKey     = process.env.KAKAO_API_KEY;
   const userId     = process.env.KAKAO_USER_ID;
   const senderKey  = process.env.KAKAO_SENDER_KEY;
@@ -109,6 +111,7 @@ async function sendAlimtalk({ to, templateCode, variables = {}, fallbackSms = tr
  * @param {boolean} fallbackSms
  */
 async function sendAlimtalkBulk({ messages, templateCode, fallbackSms = true }) {
+  assertNotBlocked('SMS', messages.map(m => m.to));
   const apiKey     = process.env.KAKAO_API_KEY;
   const userId     = process.env.KAKAO_USER_ID;
   const senderKey  = process.env.KAKAO_SENDER_KEY;
@@ -172,6 +175,7 @@ async function sendAlimtalkBulk({ messages, templateCode, fallbackSms = true }) 
  * @param {Array}  [params.buttons]  - 버튼 배열 [{name, type, linkMobile, linkPc}]
  */
 async function sendFriendtalk({ to, content, imageUrl, buttons = [] }) {
+  assertNotBlocked('SMS', to);
   const apiKey      = process.env.KAKAO_API_KEY;
   const userId      = process.env.KAKAO_USER_ID;
   const senderKey   = process.env.KAKAO_SENDER_KEY;

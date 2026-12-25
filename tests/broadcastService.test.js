@@ -1,62 +1,7 @@
 // tests/broadcastService.test.js
 process.env.NODE_ENV = 'test';
 
-jest.mock('../src/db/database', () => {
-  const Database = require('better-sqlite3');
-  const db = new Database(':memory:');
-  db.exec(`
-    CREATE TABLE IF NOT EXISTS broadcast_campaigns (
-      id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, description TEXT,
-      type TEXT NOT NULL, provider TEXT, subject TEXT, content TEXT NOT NULL,
-      html TEXT, template_id INTEGER, variables TEXT DEFAULT '{}',
-      status TEXT DEFAULT 'draft', total_count INTEGER DEFAULT 0,
-      sent_count INTEGER DEFAULT 0, success_count INTEGER DEFAULT 0,
-      fail_count INTEGER DEFAULT 0, tenant_id TEXT DEFAULT 'default',
-      scheduled_at DATETIME, started_at DATETIME, finished_at DATETIME,
-      created_by TEXT,
-      created_at DATETIME DEFAULT (datetime('now')),
-      updated_at DATETIME DEFAULT (datetime('now'))
-    );
-    CREATE TABLE IF NOT EXISTS broadcast_recipients (
-      id INTEGER PRIMARY KEY AUTOINCREMENT, campaign_id INTEGER NOT NULL,
-      recipient TEXT NOT NULL, variables TEXT DEFAULT '{}',
-      status TEXT DEFAULT 'pending', log_id INTEGER,
-      error_msg TEXT, sent_at DATETIME
-    );
-    CREATE TABLE IF NOT EXISTS send_logs (
-      id INTEGER PRIMARY KEY AUTOINCREMENT, type TEXT, provider TEXT,
-      status TEXT DEFAULT 'pending', recipient TEXT, subject TEXT, content TEXT,
-      error_msg TEXT, retry_count INTEGER DEFAULT 0, tenant_id TEXT DEFAULT 'default',
-      created_at DATETIME DEFAULT (datetime('now')),
-      updated_at DATETIME DEFAULT (datetime('now'))
-    );
-    CREATE TABLE IF NOT EXISTS templates (
-      id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, type TEXT, subject TEXT,
-      content TEXT, html TEXT, variables TEXT, is_active INTEGER DEFAULT 1,
-      tenant_id TEXT DEFAULT 'default',
-      created_at DATETIME DEFAULT (datetime('now')),
-      updated_at DATETIME DEFAULT (datetime('now'))
-    );
-    CREATE TABLE IF NOT EXISTS blocklist (
-      id INTEGER PRIMARY KEY AUTOINCREMENT, channel TEXT, address TEXT,
-      reason TEXT, is_active INTEGER DEFAULT 1, blocked_by TEXT,
-      tenant_id TEXT DEFAULT 'default', created_at DATETIME DEFAULT (datetime('now'))
-    );
-    CREATE TABLE IF NOT EXISTS tenants (
-      id TEXT PRIMARY KEY, name TEXT NOT NULL, is_active INTEGER DEFAULT 1,
-      daily_limit_sms INTEGER DEFAULT 0, daily_limit_email INTEGER DEFAULT 0,
-      daily_limit_kakao INTEGER DEFAULT 0,
-      allowed_providers TEXT DEFAULT '["sens","smtp"]',
-      allowed_channels TEXT DEFAULT '["SMS","EMAIL","KAKAO"]',
-      settings TEXT DEFAULT '{}',
-      created_at DATETIME DEFAULT (datetime('now')),
-      updated_at DATETIME DEFAULT (datetime('now'))
-    );
-    CREATE TABLE IF NOT EXISTS _tenant_migration (done INTEGER DEFAULT 1);
-    INSERT OR IGNORE INTO tenants (id,name) VALUES ('default','기본');
-  `);
-  return db;
-});
+// DB는 목을 쓰지 않는다 (tests/helpers/setupEnv.js 가 임시 DB 파일을 지정).
 
 // 실제 발송 모킹
 jest.mock('../src/services/smsService',   () => ({ sendSms:   jest.fn().mockResolvedValue({ success: true }) }));

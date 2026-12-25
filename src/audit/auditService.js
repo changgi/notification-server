@@ -136,8 +136,10 @@ function listLogs({
 
 function getLogStats(tenantId = 'default', { from, to } = {}) {
   const db  = getDb();
-  const cond = from ? `AND DATE(created_at) >= '${from}'` : '';
-  const cond2= to   ? `AND DATE(created_at) <= '${to}'` : '';
+  // 날짜는 문자열로 끼워 넣지 않고 바인딩한다
+  const cond = from ? 'AND DATE(created_at) >= @from' : '';
+  const cond2= to   ? 'AND DATE(created_at) <= @to' : '';
+  const range = { ...(from ? { from } : {}), ...(to ? { to } : {}) };
   const row  = db.prepare(`
     SELECT
       COUNT(*)                                        AS total,
@@ -148,20 +150,20 @@ function getLogStats(tenantId = 'default', { from, to } = {}) {
       SUM(action='DELETE')   AS deletes,
       SUM(action='SEND')     AS sends,
       SUM(action='CONFIG')   AS configs
-    FROM audit_logs WHERE tenant_id=? ${cond} ${cond2}
-  `).get(tenantId);
+    FROM audit_logs WHERE tenant_id=@tenantId ${cond} ${cond2}
+  `).get({ tenantId, ...range });
 
   const byResource = db.prepare(`
     SELECT resource, COUNT(*) AS cnt FROM audit_logs
-    WHERE tenant_id=? ${cond} ${cond2}
+    WHERE tenant_id=@tenantId ${cond} ${cond2}
     GROUP BY resource ORDER BY cnt DESC LIMIT 10
-  `).all(tenantId);
+  `).all({ tenantId, ...range });
 
   const byDay = db.prepare(`
     SELECT DATE(created_at) AS day, COUNT(*) AS cnt
-    FROM audit_logs WHERE tenant_id=? ${cond} ${cond2}
+    FROM audit_logs WHERE tenant_id=@tenantId ${cond} ${cond2}
     GROUP BY day ORDER BY day DESC LIMIT 30
-  `).all(tenantId);
+  `).all({ tenantId, ...range });
 
   db.close();
   return { ...row, byResource, byDay: byDay.reverse() };
@@ -171,7 +173,7 @@ function getLogStats(tenantId = 'default', { from, to } = {}) {
 function purgeOldLogs(tenantId = 'default') {
   const db  = getDb();
   const cfg = db.prepare('SELECT retain_days FROM audit_settings WHERE tenant_id=?').get(tenantId);
-  const days = cfg?.retain_days || 90;
+  const days = Math.max(1, parseInt(cfg?.retain_days) || 90);   // 숫자로 고정
   const res  = db.prepare(`
     DELETE FROM audit_logs
     WHERE tenant_id=? AND created_at < datetime('now', '-${days} days')

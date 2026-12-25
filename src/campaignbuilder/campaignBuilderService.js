@@ -191,19 +191,20 @@ async function executeNextNode(enrollmentId, tenantId = 'default') {
   try {
     switch (node.type) {
       case 'send_email': {
-        const emailSvc = require('../services/emailService');
-        const tplSvc   = require('../templates/templateEngine');
-        const body     = tplSvc.render(node.config?.subject || node.config?.content || '', variables);
-        await emailSvc.sendEmail({ to: enr.recipient, subject: node.config?.subject || '캠페인 알림', html: body });
-        result = { sent: true, channel: 'EMAIL' };
+        const tplSvc  = require('../templates/templateEngine');
+        const subject = tplSvc.render(node.config?.subject || '캠페인 알림', variables);
+        const body    = tplSvc.render(node.config?.content || node.config?.html || node.config?.subject || '', variables);
+        const sent = await require('../services/dispatch').dispatch({ channel: 'EMAIL', to: enr.recipient, subject, html: body, content: body });
+        if (!sent.ok) throw new Error(sent.error);       // 수신거부·한도 초과·전송 실패 → 이 노드는 실패로 기록된다
+        result = { sent: true, channel: 'EMAIL', logId: sent.logId };
         break;
       }
       case 'send_sms': {
-        const smsSvc = require('../services/smsService');
-        const tplSvc = require('../templates/templateEngine');
+        const tplSvc  = require('../templates/templateEngine');
         const content = tplSvc.render(node.config?.content || '', variables);
-        await smsSvc.sendSms({ to: enr.recipient, content });
-        result = { sent: true, channel: 'SMS' };
+        const sent = await require('../services/dispatch').dispatch({ channel: 'SMS', to: enr.recipient, content });
+        if (!sent.ok) throw new Error(sent.error);
+        result = { sent: true, channel: 'SMS', logId: sent.logId };
         break;
       }
       case 'send_push': {

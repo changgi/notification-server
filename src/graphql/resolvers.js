@@ -5,6 +5,7 @@ const Database = require('better-sqlite3');
 const path     = require('path');
 
 const DB_PATH = require('../db/dbPath');
+const { insertTemplate } = require('../templates/templateStore');
 const getDb   = () => new Database(DB_PATH);
 
 // 지연 require
@@ -45,9 +46,9 @@ const resolvers = {
     };
   },
 
-  log({ id }) {
+  log({ id, tenantId = 'default' }) {
     const db  = getDb();
-    const row = db.prepare('SELECT * FROM send_logs WHERE id=?').get(id);
+    const row = db.prepare('SELECT * FROM send_logs WHERE id=? AND tenant_id=?').get(id, tenantId);
     db.close();
     if (!row) return null;
     return { id: row.id, tenantId: row.tenant_id, channel: row.channel,
@@ -67,9 +68,9 @@ const resolvers = {
       channel: r.channel, subject: r.subject, body: r.body, createdAt: r.created_at }));
   },
 
-  template({ id }) {
+  template({ id, tenantId = 'default' }) {
     const db  = getDb();
-    const row = db.prepare('SELECT * FROM templates WHERE id=?').get(id);
+    const row = db.prepare('SELECT * FROM templates WHERE id=? AND tenant_id=?').get(id, tenantId);
     db.close();
     if (!row) return null;
     return { id: row.id, tenantId: row.tenant_id, name: row.name,
@@ -185,9 +186,7 @@ const resolvers = {
 
   createTemplate({ name, channel, subject, body, tenantId = 'default' }) {
     const db = getDb();
-    const id = db.prepare(
-      'INSERT INTO templates(tenant_id,name,channel,subject,body) VALUES(?,?,?,?,?)'
-    ).run(tenantId, name, channel?.toUpperCase() || 'EMAIL', subject || null, body).lastInsertRowid;
+    const id = insertTemplate(db, { tenantId, name, channel, subject, body });
     const row = db.prepare('SELECT * FROM templates WHERE id=?').get(id);
     db.close();
     return { id: row.id, tenantId: row.tenant_id, name: row.name,

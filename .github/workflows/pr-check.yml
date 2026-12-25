@@ -43,19 +43,8 @@ jobs:
       - run: npm ci
       - name: Run tests with coverage
         env:
-          NODE_ENV: test
           MASTER_API_KEY: test-master-key
-          NAVER_ACCESS_KEY: test
-          NAVER_SECRET_KEY: test
-          NAVER_SERVICE_ID: test
-          NAVER_SENDER_PHONE: '01000000000'
-          SMTP_HOST: localhost
-          SMTP_USER: test@test.com
-          SMTP_PASS: test
-          SMTP_FROM_NAME: 테스트
-          SMTP_FROM_EMAIL: test@test.com
         run: npm run test:coverage
-        continue-on-error: true   # 알려진 실패 테스트 있음 (docs/KNOWN-ISSUES.md)
 
       - name: Coverage comment on PR
         uses: davelosert/vitest-coverage-report-action@v2

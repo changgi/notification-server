@@ -48,16 +48,16 @@ router.get('/summary', require('../auth/apiKeyAuth').requireApiKey('admin'), (re
     const today = new Date().toISOString().slice(0, 10);
     const todayStats = db.prepare(`
       SELECT type, status, COUNT(*) as cnt
-      FROM send_logs WHERE date(created_at) = ? GROUP BY type, status
-    `).all(today);
+      FROM send_logs WHERE date(created_at) = ? AND tenant_id = ? GROUP BY type, status
+    `).all(today, req.tenantId);
 
     // 이번 달 발송 요약
     const thisMonth = today.slice(0, 7);
     const monthStats = db.prepare(`
       SELECT type, COUNT(*) as cnt,
         SUM(CASE WHEN status = 'success' THEN 1 ELSE 0 END) as success
-      FROM send_logs WHERE strftime('%Y-%m', created_at) = ? GROUP BY type
-    `).all(thisMonth);
+      FROM send_logs WHERE strftime('%Y-%m', created_at) = ? AND tenant_id = ? GROUP BY type
+    `).all(thisMonth, req.tenantId);
 
     // 최근 24시간 시간대별 발송
     const hourly = db.prepare(`
@@ -65,12 +65,12 @@ router.get('/summary', require('../auth/apiKeyAuth').requireApiKey('admin'), (re
         COUNT(*) as cnt,
         SUM(CASE WHEN status = 'success' THEN 1 ELSE 0 END) as success
       FROM send_logs
-      WHERE created_at >= datetime('now', '-24 hours', 'localtime')
+      WHERE created_at >= datetime('now', '-24 hours', 'localtime') AND tenant_id = ?
       GROUP BY hour ORDER BY hour
-    `).all();
+    `).all(req.tenantId);
 
     // 큐 현황
-    const queuePending = db.prepare(`SELECT COUNT(*) as cnt FROM scheduled_jobs WHERE status = 'pending'`).get();
+    const queuePending = db.prepare(`SELECT COUNT(*) as cnt FROM scheduled_jobs WHERE status = 'pending' AND tenant_id = ?`).get(req.tenantId);
 
     res.json({
       success: true,

@@ -5,10 +5,11 @@ const {
   createTenant, getTenant, listTenants, updateTenant,
   deleteTenant, getTenantStats,
 } = require('../tenant/tenantService');
-const { requireApiKey } = require('../auth/apiKeyAuth');
+const { requireApiKey, requireOperator } = require('../auth/apiKeyAuth');
 
 // 모든 테넌트 관리는 admin 스코프 필요
 router.use(requireApiKey('admin'));
+router.use(requireOperator);   // 테넌트 관리는 운영자만
 
 /**
  * GET /api/tenants

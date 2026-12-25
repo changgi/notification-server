@@ -147,7 +147,7 @@ function approveVersion(versionId, { actor, comment } = {}) {
       UPDATE templates SET
         name    = COALESCE(?, name),
         subject = COALESCE(?, subject),
-        body    = COALESCE(?, body)
+        content = COALESCE(?, content)
       WHERE id=?
     `).run(ver.name, ver.subject, ver.body, ver.template_id);
   }
@@ -192,7 +192,7 @@ function rollback(templateId, targetVersionId, { actor, changeNote } = {}) {
 
   _setCurrentVersion(db, templateId, id);
 
-  db.prepare('UPDATE templates SET name=COALESCE(?,name), subject=COALESCE(?,subject), body=COALESCE(?,body) WHERE id=?')
+  db.prepare('UPDATE templates SET name=COALESCE(?,name), subject=COALESCE(?,subject), content=COALESCE(?,content) WHERE id=?')
     .run(target.name, target.subject, target.body, templateId);
 
   const result = db.prepare('SELECT * FROM template_versions WHERE id=?').get(id);

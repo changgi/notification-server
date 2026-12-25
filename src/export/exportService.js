@@ -1,6 +1,7 @@
 // src/export/exportService.js
 const XLSX   = require('xlsx');
 const db     = require('../db/database');
+const { currentTenantId } = require('../tenant/tenantContext');
 const logger = require('../utils/logger');
 
 // ── 공통 데이터 조회 ─────────────────────────
@@ -25,8 +26,8 @@ function fetchLogs({ from, to, type, status, provider, tenantId, limit = 10000 }
     FROM send_logs
     WHERE ${conditions.join(' AND ')}
     ORDER BY id DESC
-    LIMIT ${limit}
-  `).all(params);
+    LIMIT @limit
+  `).all({ ...params, limit: Math.min(100000, Math.max(1, parseInt(limit) || 10000)) });
 }
 
 function fetchDailySummary({ from, to, tenantId }) {
@@ -137,10 +138,10 @@ function exportLogsExcel(filters) {
       SUM(CASE WHEN status = 'failed'  THEN 1 ELSE 0 END) AS '실패',
       ROUND(SUM(CASE WHEN status = 'success' THEN 1 ELSE 0 END) * 100.0 / COUNT(*), 1) AS '성공률(%)'
     FROM send_logs
-    WHERE date(created_at) BETWEEN @from AND @to
+    WHERE date(created_at) BETWEEN @from AND @to AND tenant_id = @tenantId
     GROUP BY type, provider
     ORDER BY 총건수 DESC
-  `).all({ from: filters.from || '2000-01-01', to: filters.to || '2099-12-31' });
+  `).all({ from: filters.from || '2000-01-01', to: filters.to || '2099-12-31', tenantId: currentTenantId() });
 
   const statsSheet = XLSX.utils.json_to_sheet(statRows);
   statsSheet['!cols'] = [{ wch: 8 }, { wch: 12 }, { wch: 10 }, { wch: 8 }, { wch: 8 }, { wch: 10 }];
@@ -170,8 +171,8 @@ function exportBlocklistExcel() {
   const rows = db.prepare(`
     SELECT id, channel AS '채널', address AS '주소', reason AS '사유',
            blocked_by AS '등록자', created_at AS '등록일시'
-    FROM blocklist WHERE is_active = 1 ORDER BY id DESC
-  `).all();
+    FROM blocklist WHERE is_active = 1 AND tenant_id = ? ORDER BY id DESC
+  `).all(currentTenantId());
 
   const wb = XLSX.utils.book_new();
   const ws = XLSX.utils.json_to_sheet(rows);

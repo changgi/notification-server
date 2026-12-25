@@ -37,8 +37,11 @@
     "test:ci": "jest --runInBand --forceExit --ci --coverage --reporters=default --reporters=jest-junit",
     "admin": "node cli/notif-admin.js",
     "check": "node scripts/check-syntax.js",
-    "test:stable": "jest --runInBand --forceExit tests/blocklistService.test.js tests/i18nService.test.js tests/tenantService.test.js tests/trackingService.test.js tests/templateEngine.test.js",
-    "smoke": "node scripts/smoke.js"
+    "smoke": "node scripts/smoke.js",
+    "lint": "eslint --ext .js src sdk cli scripts tests",
+    "check:sql": "node scripts/check-sql.js",
+    "verify": "npm run check && npm run lint && npm run check:sql && npm run check:docs && npm test && npm run smoke",
+    "check:docs": "node scripts/check-docs.js"
   },
   "dependencies": {
     "@aws-sdk/client-ses": "^3.478.0",
@@ -70,7 +73,8 @@
     "jest": "^29.7.0",
     "jest-junit": "^16.0.0",
     "nodemon": "^3.0.2",
-    "supertest": "^6.3.4"
+    "supertest": "^6.3.4",
+    "eslint": "^8.57.0"
   },
   "jest": {
     "testEnvironment": "node",
@@ -91,6 +95,9 @@
       "json",
       "json-summary"
     ],
-    "testTimeout": 30000
+    "testTimeout": 30000,
+    "setupFiles": [
+      "<rootDir>/tests/helpers/setupEnv.js"
+    ]
   }
 }

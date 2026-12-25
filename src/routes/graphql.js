@@ -11,11 +11,21 @@ const { resolvers } = require('../graphql/resolvers');
 // 스키마 빌드
 const schema = buildSchema(typeDefs);
 
-// root resolver 래핑
-const root = resolvers;
+// 리졸버는 tenantId 를 인자로 받도록 쓰여 있지만, 테넌트는 인증으로만 정해야 한다.
+// 그래서 쿼리에 실린 tenantId 인자는 무시하고 요청의 테넌트로 바꿔 넣는다.
+const root = Object.fromEntries(Object.entries(resolvers).map(([name, fn]) => [
+  name,
+  typeof fn === 'function'
+    ? (args, ctx, info) => fn.call(resolvers, { ...args, tenantId: ctx.tenantId }, ctx, info)
+    : fn,
+]));
 
 // GraphQL 엔드포인트
-router.all('/', createHandler({ schema, rootValue: root }));
+router.all('/', createHandler({
+  schema,
+  rootValue: root,
+  context: (req) => ({ tenantId: req.raw.tenantId || 'default' }),
+}));
 
 // GraphiQL — 브라우저에서 직접 쿼리 테스트
 router.get('/playground', (req, res) => {

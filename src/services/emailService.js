@@ -5,6 +5,8 @@ const fs         = require('fs');
 const path       = require('path');
 const { SESClient, SendRawEmailCommand } = require('@aws-sdk/client-ses');
 const logger     = require('../utils/logger');
+const { assertNotBlocked } = require('./optOutGate');
+const { announceSent } = require('./announce');
 let _eventBus;
 const getEventBus = () => _eventBus || (_eventBus = require('../eventbus/eventBus'));
 
@@ -31,7 +33,8 @@ function getSmtpTransporter() {
       port: Number(process.env.SMTP_PORT) || 587,
       secure: process.env.SMTP_SECURE === 'true',
       auth: { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS },
-      tls: { rejectUnauthorized: false },
+      // 인증서 검증은 기본으로 켠다. 사설 인증서를 쓰는 내부 릴레이에서만 SMTP_TLS_REJECT_UNAUTHORIZED=false 로 끈다.
+      tls: { rejectUnauthorized: process.env.SMTP_TLS_REJECT_UNAUTHORIZED !== 'false' },
     });
   }
   return smtpTransporter;
@@ -50,7 +53,7 @@ async function sendViaSMTP({ to, subject, html, text, cc, bcc, files = [] }) {
     ...(bcc   ? { bcc: normalizeRecipients(bcc).join(', ') } : {}),
     attachments: buildAttachments(files),
   });
-  getEventBus().publish('send.success', { channel: 'EMAIL', recipient: params?.to });
+  announceSent('EMAIL', recipients);
   logger.info('SMTP 발송 성공', { messageId: info.messageId, attachments: files.length });
   return { provider: 'smtp', messageId: info.messageId, accepted: info.accepted, rejected: info.rejected };
 }
@@ -80,7 +83,7 @@ async function sendViaSendGrid({ to, subject, html, text, cc, bcc, files = [] })
   }
 
   const [response] = await sgMail.send(msg);
-  getEventBus().publish('send.success', { channel: 'EMAIL', recipient: params?.to });
+  announceSent('EMAIL', recipients);
   logger.info('SendGrid 발송 성공', { statusCode: response.statusCode });
   return {
     provider: 'sendgrid',
@@ -119,13 +122,17 @@ async function sendViaSES({ to, subject, html, text, cc, bcc, files = [] }) {
     ...(bcc  ? { bcc: normalizeRecipients(bcc).join(', ') } : {}),
     attachments: buildAttachments(files),
   });
-  getEventBus().publish('send.success', { channel: 'EMAIL', recipient: params?.to });
+  announceSent('EMAIL', recipients);
   logger.info('AWS SES 발송 성공', { messageId: info.messageId });
   return { provider: 'ses', messageId: info.messageId };
 }
 
 // ── 통합 발송 ─────────────────────────────────
-async function sendEmail({ provider = 'smtp', ...params }) {
+/**
+ * @param {boolean} [system]  운영자에게 보내는 시스템 메일(장애 알림·정기 리포트)이면 true — 수신거부 확인을 건너뛴다
+ */
+async function sendEmail({ provider = 'smtp', system = false, ...params }) {
+  if (!system) assertNotBlocked('EMAIL', params.to, params.cc, params.bcc);
   switch (provider) {
     case 'smtp':     return sendViaSMTP(params);
     case 'sendgrid': return sendViaSendGrid(params);

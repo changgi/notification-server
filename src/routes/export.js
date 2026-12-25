@@ -1,6 +1,7 @@
 // src/routes/export.js
 const express = require('express');
 const router  = express.Router();
+const { currentTenantId } = require('../tenant/tenantContext');
 const { exportLogsCsv, exportSummaryCsv, exportLogsExcel, exportBlocklistExcel } = require('../export/exportService');
 const { requireApiKey } = require('../auth/apiKeyAuth');
 const logger = require('../utils/logger');
@@ -9,14 +10,14 @@ router.use(requireApiKey('admin'));
 
 // ── 공통 필터 파싱 ────────────────────────────
 function parseFilters(query) {
-  const { from, to, type, status, provider, tenant_id, limit } = query;
+  const { from, to, type, status, provider, limit } = query;
   return {
     from:     from     || new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 10),
     to:       to       || new Date().toISOString().slice(0, 10),
     type:     type     || null,
     status:   status   || null,
     provider: provider || null,
-    tenantId: tenant_id || null,
+    tenantId: currentTenantId(),   // 내보내기는 요청의 테넌트로 한정
     limit:    Math.min(parseInt(limit) || 10000, 100000),
   };
 }

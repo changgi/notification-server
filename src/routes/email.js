@@ -9,6 +9,7 @@ const { requireApiKey }      = require('../auth/apiKeyAuth');
 const { recordFailure }      = require('../alerts/alertService');
 const { emailUpload, handleUploadError, cleanupFiles } = require('../middlewares/upload');
 const logger = require('../utils/logger');
+const { checkSend } = require('../middlewares/sendGuard');
 
 router.use(requireApiKey('email'));
 router.use(dryRunMiddleware);
@@ -46,6 +47,9 @@ router.post('/send',
       cleanupFiles(files);
       return res.status(400).json({ success: false, message: 'to, subject, html/text 필수' });
     }
+
+    const denied = checkSend('EMAIL', [to, cc, bcc].flat().filter(Boolean));
+    if (denied) { cleanupFiles(files); return res.status(denied.status).json(denied.body); }
 
     const recipient = Array.isArray(to) ? to.join(',') : to;
     const logId = logRepo.create({ type: 'EMAIL', provider, recipient, subject, content: text || html });
@@ -89,6 +93,9 @@ router.post('/send-template',
       cleanupFiles(files);
       return res.status(400).json({ success: false, message: 'to, template 필드 필수' });
     }
+
+    const denied = checkSend('EMAIL', [to, cc, bcc].flat().filter(Boolean));
+    if (denied) { cleanupFiles(files); return res.status(denied.status).json(denied.body); }
 
     let rendered;
     try { rendered = renderTemplate(isNaN(tmpl) ? tmpl : Number(tmpl), variables); }

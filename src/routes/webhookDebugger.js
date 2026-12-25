@@ -22,7 +22,7 @@ router.all('/capture/*', (req, res) => {
   if (Buffer.isBuffer(body)) body = body.toString();
 
   const cap = capture({
-    tenantId   : req.headers['x-tenant-id'] || req.query.tenantId || 'default',
+    tenantId   : req.tenantId,   // X-Tenant-ID 헤더 (없으면 default)
     endpoint   : '/api/webhook-debug/capture' + req.path.slice(8),
     method     : req.method,
     headers    : req.headers,

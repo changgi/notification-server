@@ -6,6 +6,7 @@ const { renderTemplate }   = require('../templates/templateEngine');
 const { logRepo }          = require('../db/repository');
 const validate             = require('../middlewares/validate');
 const { dryRunMiddleware, skipIfDryRun } = require('../middlewares/dryRun');
+const { sendGuard, checkSend } = require('../middlewares/sendGuard');
 const { requireApiKey }    = require('../auth/apiKeyAuth');
 const { recordFailure }    = require('../alerts/alertService');
 const { emitSendLog, emitSendUpdate, emitStatsNow } = require('../realtime/socketServer');
@@ -14,7 +15,7 @@ const logger = require('../utils/logger');
 router.use(requireApiKey('sms'));
 router.use(dryRunMiddleware);
 
-router.post('/send', validate('sendSms'), async (req, res) => {
+router.post('/send', validate('sendSms'), sendGuard('SMS'), async (req, res) => {
   if (skipIfDryRun(req, res)) return;
   const { to, content, type, subject } = req.body;
   const logId = logRepo.create({ type: 'SMS', provider: 'sens', recipient: to, content });
@@ -33,7 +34,7 @@ router.post('/send', validate('sendSms'), async (req, res) => {
   }
 });
 
-router.post('/send-template', async (req, res) => {
+router.post('/send-template', sendGuard('SMS'), async (req, res) => {
   if (skipIfDryRun(req, res)) return;
   const { to, template: tmpl, variables = {} } = req.body;
   if (!to || !tmpl) return res.status(400).json({ success: false, message: 'to, template 필드 필수' });
@@ -59,6 +60,8 @@ router.post('/send-template', async (req, res) => {
 router.post('/send-bulk', validate('sendSmsBulk'), async (req, res) => {
   if (skipIfDryRun(req, res)) return;
   const { messages, type } = req.body;
+  const denied = checkSend('SMS', messages.map(m => m.to));
+  if (denied) return res.status(denied.status).json(denied.body);
   const db = require('../db/database');
   const logIds = db.transaction(msgs =>
     msgs.map(m => logRepo.create({ type: 'SMS', provider: 'sens', recipient: m.to, content: m.content }))

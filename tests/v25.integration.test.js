@@ -2,33 +2,21 @@
 // 전체 시스템 통합 테스트 — v1~v25 핵심 기능 커버
 'use strict';
 
-process.env.NODE_ENV = 'test';
-process.env.PORT     = '3098';
-
 const request = require('supertest');
-const path    = require('path');
-const fs      = require('fs');
-
-const TEST_DB = path.join(__dirname, '../data/test_v25.db');
-process.env.TEST_DB_PATH = TEST_DB;
 
 let app, apiKey;
 
+// 임시 DB 는 tests/helpers/setupEnv.js 가 준비한다
 beforeAll(async () => {
-  if (fs.existsSync(TEST_DB)) fs.unlinkSync(TEST_DB);
   app = require('../src/index');
   // API Key 생성
-  // 키 발급은 admin 인증이 필요하므로 마스터 키로 발급받는다 (응답 필드: data.rawKey)
-  const masterKey = process.env.MASTER_API_KEY || 'dev-master-key-change-in-production';
+  // 키 발급은 admin 인증이 필요하므로 마스터 키로 발급받는다
+  const masterKey = process.env.MASTER_API_KEY;
   const res = await request(app).post('/api/keys')
     .set({ Authorization: `Bearer ${masterKey}` })
     .send({ name: 'v25-test', scopes: ['all'] });
-  apiKey = res.body?.data?.rawKey || masterKey;
+  apiKey = res.body.data.key;
 }, 30_000);
-
-afterAll(() => {
-  if (fs.existsSync(TEST_DB)) fs.unlinkSync(TEST_DB);
-});
 
 const auth = () => ({ Authorization: `Bearer ${apiKey}` });
 
@@ -44,9 +32,10 @@ describe('Health & Server', () => {
     expect(['healthy','degraded']).toContain(r.body.status);
     expect(r.body.checks.database.status).toBe('ok');
   });
-  test('GET / → v25', async () => {
+  test('GET / → 서버 정보', async () => {
     const r = await request(app).get('/');
-    expect(r.body.name).toContain('v25');
+    expect(r.body.name).toBe('Notification Server');
+    expect(r.body.version).toBe(require('../package.json').version);
     expect(r.body.features).toContain('plugin-system');
     expect(r.body.features).toContain('unified-inbox');
   });
@@ -386,13 +375,13 @@ describe('Analytics & Audit', () => {
 // ── SSE 스트림 ────────────────────────────────────────────────────
 describe('SSE & Realtime', () => {
   test('GET /api/sse/stats', async () => {
-    const r = await request(app).get('/api/sse/stats');
+    const r = await request(app).get('/api/sse/stats').set(auth());
     expect(r.status).toBe(200);
     expect(r.body.data).toHaveProperty('totalConnections');
   });
 
   test('POST /api/sse/broadcast', async () => {
-    const r = await request(app).post('/api/sse/broadcast').send({
+    const r = await request(app).post('/api/sse/broadcast').set(auth()).send({
       event: 'test.event', data: { hello: 'v25' },
     });
     expect(r.status).toBe(200);

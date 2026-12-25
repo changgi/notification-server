@@ -111,7 +111,7 @@ function _extractFeatures(tenantId, recipient, channel) {
 // ── 예측 모델 ─────────────────────────────────────────────────────
 function _predict(features) {
   const {
-    sent90, openRate, clickRate,
+    sent90, opens, openRate, clickRate,
     daysSinceOpen, daysSinceClick, daysSinceSend,
     isSubscribed,
   } = features;

@@ -10,6 +10,7 @@ const {
   listGroups, createGroup, deleteGroup,
   addContactsToGroup, removeContactFromGroup, getGroupRecipients,
 } = require('../contacts/contactService');
+const { getCampaign, addRecipients } = require('../broadcast/broadcastService');
 
 router.use(requireApiKey('admin'));
 
@@ -92,6 +93,38 @@ router.delete('/groups/:id/members/:contactId', (req, res) => {
 router.get('/groups/:id/recipients', (req, res) => {
   const r = getGroupRecipients(parseInt(req.params.id));
   res.json({ success:true, data:r, count:r.length });
+});
+
+// GET /api/contacts/groups/:id/members — 그룹에 속한 연락처 (관리 화면용)
+router.get('/groups/:id/members', (req, res) => {
+  const members = getGroupRecipients(parseInt(req.params.id)).map(m => ({
+    name: m.name, channel: m.channel, address: m.recipient,
+    email: m.channel === 'EMAIL' ? m.recipient : null,
+    phone: m.channel === 'EMAIL' ? null : m.recipient,
+  }));
+  res.json({ success:true, data:members, total:members.length });
+});
+
+// POST /api/contacts/groups/:id/broadcast  { campaignId, channel? }
+// 그룹의 연락처를 대량발송 캠페인의 수신자로 넣는다. (초안 상태의 자기 테넌트 캠페인만)
+router.post('/groups/:id/broadcast', (req, res) => {
+  const campaignId = parseInt(req.body.campaignId);
+  if (!campaignId) return res.status(400).json({ success:false, message:'campaignId 필수' });
+  const campaign = getCampaign(campaignId);
+  if (!campaign || (campaign.tenant_id || 'default') !== (req.tenantId || 'default'))
+    return res.status(404).json({ success:false, message:'캠페인 없음' });
+  if (campaign.status !== 'draft')
+    return res.status(400).json({ success:false, message:'draft 상태에서만 수신자 추가 가능' });
+
+  const channel = String(req.body.channel || campaign.type || '').toUpperCase();
+  const recipients = getGroupRecipients(parseInt(req.params.id))
+    .filter(m => !channel || m.channel === channel)
+    .map(m => ({ recipient: m.recipient, variables: { name: m.name, ...m.variables } }));
+  if (!recipients.length)
+    return res.status(400).json({ success:false, message:`그룹에 ${channel || ''} 연락처가 없습니다` });
+
+  addRecipients(campaignId, recipients);
+  res.json({ success:true, message:`${recipients.length}명을 캠페인 #${campaignId} 수신자로 등록했습니다`, count:recipients.length });
 });
 
 module.exports = router;

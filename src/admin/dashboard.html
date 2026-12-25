@@ -5091,7 +5091,7 @@ function toggleSSE(){
 }
 function connectSSE(){
   const evFilter = document.getElementById('sse-filter-event')?.value||'';
-  const url = `/api/sse/stream${evFilter?'?event='+evFilter:''}`;
+  const url = `${BASE_URL}/api/sse/stream?api_key=${encodeURIComponent(API_KEY)}${evFilter?'&event='+encodeURIComponent(evFilter):''}`;
   sseConn = new EventSource(url);
   document.getElementById('sse-connect-btn').textContent='■ 연결 해제';
   document.getElementById('sse-status').innerHTML='<span style="color:var(--yellow)">● 연결 중...</span>';

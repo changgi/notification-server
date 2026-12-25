@@ -2,6 +2,8 @@
 const axios = require('axios');
 const CryptoJS = require('crypto-js');
 const logger = require('../utils/logger');
+const { assertNotBlocked } = require('./optOutGate');
+const { announceSent } = require('./announce');
 
 const SENS_BASE_URL = 'https://sens.apigw.ntruss.com';
 
@@ -26,6 +28,7 @@ function makeSignature(method, url, timestamp) {
  * @param {string} [params.subject] - LMS/MMS 제목
  */
 async function sendSms({ to, content, type = 'SMS', subject }) {
+  assertNotBlocked('SMS', to);
   const serviceId = process.env.NAVER_SERVICE_ID;
   const senderPhone = process.env.NAVER_SENDER_PHONE;
 
@@ -57,7 +60,7 @@ async function sendSms({ to, content, type = 'SMS', subject }) {
     },
   });
 
-  getEventBus().publish('send.success', { channel: 'SMS', recipient: to });
+  announceSent('SMS', to);
   logger.info('SENS SMS 발송 성공', {
     to,
     requestId: response.data.requestId,
@@ -79,6 +82,7 @@ async function sendSms({ to, content, type = 'SMS', subject }) {
  * @param {string} [params.type] - SMS | LMS | MMS
  */
 async function sendSmsBulk({ messages, type = 'SMS' }) {
+  assertNotBlocked('SMS', messages.map(m => m.to));
   const serviceId = process.env.NAVER_SERVICE_ID;
   const senderPhone = process.env.NAVER_SENDER_PHONE;
 

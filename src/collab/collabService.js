@@ -92,7 +92,7 @@ function createAlert({ tenantId = 'default', title, body, severity = 'info', sou
     INSERT INTO collab_alerts
       (tenant_id,title,body,severity,source,source_ref,assignee,team,mentions,tags,priority)
     VALUES(?,?,?,?,?,?,?,?,?,?,?)
-  `).run(tenantId, title, body, severity, source, sourceRef || null,
+  `).run(tenantId, title, body || '', severity, source, sourceRef || null,
          assignee || null, team || null,
          JSON.stringify(mentions), JSON.stringify(tags), priority).lastInsertRowid;
 

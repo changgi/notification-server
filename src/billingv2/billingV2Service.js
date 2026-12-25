@@ -142,6 +142,7 @@ function _createDefaultSubscription(tenantId) {
 
 function changePlan(tenantId, plan) {
   if (!PRICING_PLANS[plan]) throw new Error(`알 수 없는 플랜: ${plan}`);
+  getSubscription(tenantId);   // 구독 행이 아직 없으면 기본(free)으로 만든 뒤 바꾼다
   const db = getDb();
   db.prepare('UPDATE bv2_subscriptions SET plan=? WHERE tenant_id=?').run(plan, tenantId);
   db.close();

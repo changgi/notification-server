@@ -44,6 +44,10 @@ function initAbTables() {
     CREATE INDEX IF NOT EXISTS idx_ab_tests_campaign ON ab_tests(campaign_id);
     CREATE INDEX IF NOT EXISTS idx_ab_variants_test  ON ab_variants(test_id);
   `);
+  // 자동 승자 적용(abanalytics)이 기록하는 승자 변형 이름
+  if (!db.prepare("SELECT 1 FROM pragma_table_info('ab_tests') WHERE name='winner_variant'").get()) {
+    db.exec('ALTER TABLE ab_tests ADD COLUMN winner_variant TEXT');
+  }
   db.close();
   logger.info('[ABTest] 테이블 초기화 완료');
 }
@@ -120,7 +124,7 @@ function updateTestStatus(id, status) {
 
 function deleteTest(id) {
   const db = getDb();
-  db.prepare('DELETE FROM ab_tests WHERE id=?').run(id);
+  db.prepare('DELETE FROM ab_tests WHERE id=?').run(id);   // 변형은 ON DELETE CASCADE 로 함께 삭제
   db.close();
 }
 
@@ -143,6 +147,8 @@ function recordVariantEvent(variantId, eventType) {
 function determineWinner(testId) {
   const test = getTest(testId);
   if (!test || !test.variants.length) return null;
+  // 발송 기록이 전혀 없으면 비교할 데이터가 없으므로 승자를 정하지 않는다
+  if (!test.variants.some(v => v.sent_count > 0)) return null;
 
   const metric = { open: 'openRate', click: 'clickRate', conversion: v => v.conv_count / Math.max(1, v.sent_count) };
   const key    = metric[test.winner_metric] || 'openRate';

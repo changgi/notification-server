@@ -164,9 +164,9 @@ async function trigger(event, recipient, context = {}, tenantId = 'default') {
       const recent = db2.prepare(`
         SELECT id FROM send_rule_executions
         WHERE rule_id=? AND recipient=? AND status='sent'
-          AND fired_at > datetime('now', '-${rule.cooldown_sec} seconds')
+          AND fired_at > datetime('now', '-' || ? || ' seconds')
         LIMIT 1
-      `).get(rule.id, recipient);
+      `).get(rule.id, recipient, parseInt(rule.cooldown_sec) || 0);
       db2.close();
       if (recent) {
         _logExec(rule.id, tenantId, event, recipient, context, 'skipped', null, '쿨다운 중');

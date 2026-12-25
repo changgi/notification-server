@@ -1,6 +1,7 @@
 // src/reports/reportService.js
 const cron   = require('node-cron');
 const db     = require('../db/database');
+const { tenantScope, runAsAllTenants } = require('../tenant/tenantContext');
 const logger = require('../utils/logger');
 
 // ─────────────────────────────────────────────
@@ -16,14 +17,19 @@ function getStatsByRange(from, to) {
   const toEnd = to + ' 23:59:59';
   const fromStart = from + ' 00:00:00';
 
+  // 요청의 테넌트로 한정한다. 정기 리포트(스케줄러)는 runAsAllTenants 로 전체를 집계한다.
+  const scope  = tenantScope();
+  const tenant = (col) => (scope === null ? '' : `AND ${col} = @tenantId`);
+  const range  = { from: fromStart, to: toEnd, ...(scope === null ? {} : { tenantId: scope }) };
+
   const overview = db.prepare(`
     SELECT
       type, provider, status,
       COUNT(*) as count
     FROM send_logs
-    WHERE created_at BETWEEN @from AND @to
+    WHERE created_at BETWEEN @from AND @to ${tenant('tenant_id')}
     GROUP BY type, provider, status
-  `).all({ from: fromStart, to: toEnd });
+  `).all(range);
 
   const daily = db.prepare(`
     SELECT
@@ -32,10 +38,10 @@ function getStatsByRange(from, to) {
       status,
       COUNT(*) as count
     FROM send_logs
-    WHERE created_at BETWEEN @from AND @to
+    WHERE created_at BETWEEN @from AND @to ${tenant('tenant_id')}
     GROUP BY date(created_at), type, status
     ORDER BY date ASC
-  `).all({ from: fromStart, to: toEnd });
+  `).all(range);
 
   const topTemplates = db.prepare(`
     SELECT
@@ -44,18 +50,18 @@ function getStatsByRange(from, to) {
       SUM(CASE WHEN s.status = 'success' THEN 1 ELSE 0 END) as success_count
     FROM send_logs s
     JOIN templates t ON s.template_id = t.id
-    WHERE s.created_at BETWEEN @from AND @to
+    WHERE s.created_at BETWEEN @from AND @to ${tenant('s.tenant_id')}
     GROUP BY s.template_id
     ORDER BY count DESC
     LIMIT 5
-  `).all({ from: fromStart, to: toEnd });
+  `).all(range);
 
   const scheduledStats = db.prepare(`
     SELECT status, COUNT(*) as count
     FROM scheduled_jobs
-    WHERE created_at BETWEEN @from AND @to
+    WHERE created_at BETWEEN @from AND @to ${tenant('tenant_id')}
     GROUP BY status
-  `).all({ from: fromStart, to: toEnd });
+  `).all(range);
 
   // 집계 가공
   const summary = { total: 0, success: 0, failed: 0, pending: 0, bySMS: 0, byEmail: 0 };
@@ -191,6 +197,7 @@ async function sendReport({ title, period, stats, recipients }) {
 
   const { sendEmail } = require('../services/emailService');
   await sendEmail({
+    system: true,   // 운영자용 리포트
     to, subject: `[발송 리포트] ${title} - ${period}`,
     html, provider: 'smtp',
   });
@@ -206,7 +213,7 @@ function startReportScheduler() {
     cron.schedule('0 8 * * *', async () => {
       logger.info('일간 리포트 생성 시작');
       try {
-        const stats = getYesterdayStats();
+        const stats = runAsAllTenants(getYesterdayStats);   // 운영자용 정기 리포트는 전체 테넌트
         await sendReport({
           title: '일간 발송 리포트',
           period: stats.date,
@@ -221,7 +228,7 @@ function startReportScheduler() {
     cron.schedule('0 9 * * 1', async () => {
       logger.info('주간 리포트 생성 시작');
       try {
-        const stats = getLastWeekStats();
+        const stats = runAsAllTenants(getLastWeekStats);
         await sendReport({
           title: '주간 발송 리포트',
           period: `${stats.from} ~ ${stats.to}`,

@@ -56,8 +56,9 @@ class NotificationClientV3 {
     const headers = {
       Authorization : `Bearer ${this.apiKey}`,
       'Content-Type': 'application/json',
-      'X-Tenant-Id' : this.tenantId,
     };
+    // 테넌트는 보통 API Key 가 결정한다. 운영자 키로 특정 테넌트를 고를 때만 헤더를 보낸다.
+    if (this.tenantId && this.tenantId !== 'default') headers['X-Tenant-Id'] = this.tenantId;
 
     const ctrl    = new AbortController();
     const timer   = setTimeout(() => ctrl.abort(), this.timeout);
@@ -111,7 +112,7 @@ class NotificationClientV3 {
   sendEmail(params)    { return this._post('/api/email/send',    params); }
 
   // ── Kakao ──────────────────────────────────────────────────────
-  sendKakao(params)    { return this._post('/api/kakao/send',    params); }
+  sendKakao(params)    { return this._post('/api/kakao/alimtalk', params); }   // { to, templateCode, variables }
 
   // ── 구독 관리 ─────────────────────────────────────────────────
   subscribe(params)     { return this._post('/api/subscriptions/subscribe',   params); }
@@ -173,9 +174,10 @@ class NotificationClientV3 {
   updateAuditSettings(b) { return this._patch('/api/audit/settings', b); }
 
   // ── 브로드캐스트 ──────────────────────────────────────────────
-  createCampaign(body)       { return this._post('/api/broadcast/campaigns', body); }
-  startCampaign(id)          { return this._post(`/api/broadcast/campaigns/${id}/start`); }
-  campaignStatus(id)         { return this._get(`/api/broadcast/campaigns/${id}`); }
+  createCampaign(body)       { return this._post('/api/broadcast', body); }
+  addCampaignRecipients(id, recipients) { return this._post(`/api/broadcast/${id}/recipients`, { recipients }); }
+  startCampaign(id)          { return this._post(`/api/broadcast/${id}/send`); }
+  campaignStatus(id)         { return this._get(`/api/broadcast/${id}`); }
 
   // ── A/B 테스트 ────────────────────────────────────────────────
   createAbTest(body)         { return this._post('/api/ab', body); }

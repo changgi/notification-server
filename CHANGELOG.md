@@ -9,37 +9,67 @@
 
 ## [Unreleased]
 
-GitHub 공개 준비. 서버를 실제로 띄워 점검하면서 찾은 결함을 고쳤다.
+GitHub 공개 준비. 서버를 실제로 띄우고 테스트·정적 점검 도구를 만들어 돌리면서 찾은 결함을 고쳤다.
+이전 버전에서 동작이 달라지는 항목은 **Changed** 와 `docs/KNOWN-ISSUES.md` 4절에 정리했다.
 
-### Fixed
-- v21~v33 라우터 35개가 `src/index.js` 에 연결되지 않아 404 를 반환하던 문제
-  (`/healthz`, `/api/graphql`, `/api/gdpr`, `/api/campaigns`, `/api/billing-v2`, `/api/dsl`, `/api/openapi` 등)
-- `send_logs`·`templates` 에 없는 컬럼(`channel`, `body`)을 조회하던 6개 모듈의 쿼리
+### Fixed — 발송
+- **발송에 성공해도 예외가 나던 문제.** `smsService` 는 정의되지 않은 `getEventBus` 를, `emailService` 의 세 발송 경로
+  (SMTP·SendGrid·SES)는 정의되지 않은 `params` 를 전송 직후에 참조했다. 실제로 나간 메시지가 `failed` 로 기록되고
+  재시도 대상이 될 수 있었다. 기존 테스트는 발송 서비스를 통째로 목으로 바꿔 두어 드러나지 않았다.
+- 캠페인 빌더의 발송 노드와 규칙 DSL 의 `send` 동작이 발송 이력을 남기지 않고 수신거부를 확인하지 않던 문제
+- dry run 요청이 응답 없이 멈추던 문제 (`skipIfDryRun` 이 응답을 보내지 않음)
+- Bull 큐가 `REDIS_URL` 을 무시하고 항상 127.0.0.1:6379 로 접속하던 문제
+- 예약 발송 시각이 서버 시간대에 따라 다르게 해석되던 문제 (UTC ISO 로 저장)
+- AI 문안 생성이 Claude API 에 인증 헤더 없이 요청하던 문제 (`ANTHROPIC_API_KEY`, `AI_MODEL` 로 설정. 실제 호출은 미검증)
+
+### Fixed — 라우팅·데이터
+- v21~v33 라우터 35개가 `src/index.js` 에 연결되지 않아 404 를 반환하던 문제, `routes/ab.js` 미연결
+- 스키마와 맞지 않던 SQL: `send_logs.channel`·`templates.channel`·`templates.body` 조회(6개 모듈), 과금·분석 백필·예측·
+  템플릿 버전·A/B 분석·AI 작성·마켓플레이스·GraphQL 의 템플릿 INSERT
 - FTS5 검색 테이블이 예약 컬럼명 `rowid` 때문에 생성되지 않던 문제, 재색인 쿼리
-- Redis 없이 SIGTERM 을 받으면 예외로 종료되던 문제
 - `DB_PATH` 환경 변수가 무시되던 문제 — `src/db/dbPath.js` 로 경로 단일화
-- 통합 테스트 2개의 인증 준비 코드 (전체 테스트 통과 135 → 214 / 298)
-- `actions/labeler@v5` 와 맞지 않던 `labeler.yml` 형식
-- `/health` 가 버전을 `10.0.0` 으로 보고하던 문제
+- Redis 없이 SIGTERM 을 받으면 예외로 종료되던 문제
+- A/B 테스트: 발송이 없을 때 승자를 정하던 문제, 다국어 발송의 로캘 결정, 과금 v2 요금제 변경 시 구독 행이 없으면 실패
+- 협업 알림을 본문 없이 만들면 DB 제약 오류 문구가 그대로 노출되던 문제
+- `/health` 가 버전을 `10.0.0` 으로 보고하던 문제, 카카오 설정 여부를 잘못된 환경 변수로 판단하던 문제
+- SDK v2·v3 가 서버에 없는 경로를 호출하던 문제 (리포트, 카카오, 대량발송), v3 가 항상 `X-Tenant-Id: default` 를 보내던 문제
+- 관리 화면의 연락처 그룹 멤버 보기·캠페인 연동이 서버에 없는 경로를 호출하던 문제 (경로 추가)
 
 ### Security
-- GraphQL 쿼리 엔드포인트에 admin 키 인증 추가 (이전에는 라우터에 인증이 없었음)
+- **공개 기본 마스터 키 제거.** `MASTER_API_KEY` 가 없으면 production 에서는 시작을 거부하고, 그 밖에는 임시 키를 만든다
+- **테넌트 분리.** API Key 를 테넌트에 묶고, 발송 이력·템플릿·수신거부·예약·키·리포트를 저장소 계층에서 분리.
+  번호로 지목하는 부가 기능 자원 43종은 `src/tenant/ownershipGuard.js` 가 인증 직후 소유 테넌트를 확인한다.
+  테넌트 관리 API 는 운영자 키만 쓸 수 있다
+- **수신거부를 발송 서비스 안에서 확인** — 어떤 경로로 호출해도 수신거부 대상에게는 나가지 않는다
+- 인증 추가: GraphQL, SSE, 웹훅 수신 이력, WebSocket (개발 모드 우회 제거)
+- SQL 문자열 조립에 사용자 입력이 섞이던 6곳 수정 (대량발송·내보내기·추적의 LIMIT, 감사 로그 기간, 위젯, 발송 규칙)
+- 잘못된 키에 401 을 돌려주고, 접속 로그에서 `api_key` 쿼리 값을 가림
+- SMTP TLS 인증서 검증을 켬 (`SMTP_TLS_REJECT_UNAUTHORIZED=false` 로만 끌 수 있음)
 
 ### Changed
+- 직접 발송 API 가 테넌트 일일 한도를 확인한다 (초과 시 429 `QUOTA_EXCEEDED`)
+- 키 발급: `scopes` 는 배열·문자열 모두 받고, 응답의 정식 필드는 `data.key` (`rawKey` 는 호환용으로 유지)
+- 템플릿 API 가 `channel`/`body` 를 `type`/`content` 의 별칭으로 받는다. `PATCH /api/templates/:id` 추가
+- 요청 본문·쿼리의 `tenantId` 는 무시한다
+- IP 요청 한도를 `RATE_LIMIT_PER_MINUTE`, 로그 수준을 `LOG_LEVEL` 로 설정할 수 있다
 - 초기화 오류를 삼키던 빈 `catch` 59곳이 경고 로그를 남긴다
-- CI: 구문 검사·스모크 테스트·안정 테스트를 필수로, 전체 테스트는 비차단으로 분리
+- CI: 구문·린트·SQL·문서 점검·전체 테스트·스모크를 모두 필수로. 비차단 잡과 `test:stable` 제거
 - 배포 잡은 저장소 변수 `DEPLOY_ENABLED=true` 일 때만 실행, 서버 주소는 변수로 분리
-- Docker 이미지에 `cli/`, `scripts/` 포함
 
 ### Added
+- 검증 도구: `npm run verify` (= `check` · `lint` · `check:sql` · `check:docs` · `test` · `smoke`)
+  - `check:sql` — 코드의 모든 SQL 을 실제 스키마에 대해 준비해 본다
+  - `check:docs` — 문서·SDK·CLI·관리 화면의 경로와 환경 변수 이름을 실제 코드와 대조한다
+- 테스트 298 → 407 (전부 통과). 실제 스키마를 쓰는 테스트 환경(`tests/helpers/`),
+  전송 계층만 대체하는 `delivery.test.js`, `security.test.js`, `ownership.test.js`, `jobScheduler.test.js`
+- `GET /` 서버 정보, `GET /api/contacts/groups/:id/members`, `POST /api/contacts/groups/:id/broadcast`
 - `package-lock.json` (없어서 `npm ci`, Docker 빌드, CI 가 실패했음)
-- `npm run check`, `npm run smoke`, `npm run test:stable`
-- LICENSE, CONTRIBUTING, CODE_OF_CONDUCT, SECURITY, 이슈·PR 템플릿, Dependabot 설정
-- `docs/KNOWN-ISSUES.md`
+- LICENSE, CONTRIBUTING, CODE_OF_CONDUCT, SECURITY, 이슈·PR 템플릿, Dependabot 설정, `docs/KNOWN-ISSUES.md`
 
 ### Docs
-- 측정한 적 없는 성능·커버리지·가용성 수치를 "목표" 또는 "미측정"으로 정정
-- 규모 수치를 실측값으로 정정 (테이블 144 → 136 등)
+- 설치 문서의 환경 변수 절을 코드가 실제로 읽는 이름으로 다시 씀 (20개가 달랐음: `NAVER_SENS_*`, `ALIGO_*`, `SMTP_FROM` 등)
+- 사용 문서·API 레퍼런스의 없는 경로 36곳 정정, 인증·발송 절을 실제 계약으로 다시 씀
+- 측정한 적 없는 성능·커버리지·가용성 수치를 "목표" 또는 "미측정"으로 정정, 규모 수치를 실측값으로 정정
 
 ---
 

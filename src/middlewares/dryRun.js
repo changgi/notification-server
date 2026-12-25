@@ -36,6 +36,7 @@ function dryRunMiddleware(req, res, next) {
     return originalJson({
       success: true,
       dry_run: true,
+      dryRun: true,
       message: '🧪 Dry Run 완료 - 실제 발송은 이루어지지 않았습니다.',
       simulation: {
         path: req.path,
@@ -61,7 +62,10 @@ function dryRunMiddleware(req, res, next) {
  *   if (skipIfDryRun(req, res)) return;
  */
 function skipIfDryRun(req, res) {
-  return req._isDryRun === true;
+  if (req._isDryRun !== true) return false;
+  // dryRunMiddleware 가 res.json 을 감싸 두었으므로 여기서 호출하면 시뮬레이션 응답이 나간다.
+  if (!res.headersSent) res.json({});
+  return true;
 }
 
 module.exports = { dryRunMiddleware, skipIfDryRun };

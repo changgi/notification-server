@@ -74,63 +74,81 @@ https://notifications.your-domain.com  (프로덕션)
 
 ### 2.1 API Key 발급
 
-관리자 권한으로 다음 엔드포인트를 호출합니다.
+마스터 키(또는 `admin` 범위의 키)로 호출합니다.
 
 ```bash
 curl -X POST http://localhost:3000/api/keys \
-  -H "Authorization: Bearer <MASTER_API_KEY>" \
+  -H "Authorization: Bearer $MASTER_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{
     "name": "My App API Key",
-    "role": "sms"
+    "scopes": ["sms", "email"],
+    "rateLimit": 100
   }'
 ```
 
-응답:
+응답 (201):
 ```json
 {
   "success": true,
+  "message": "API Key가 발급되었습니다. 이 값은 다시 확인할 수 없으니 안전하게 보관하세요.",
   "data": {
     "id": 42,
     "name": "My App API Key",
-    "role": "sms",
-    "apiKey": "sk_live_abc123...",
-    "createdAt": "2026-04-18T10:30:00Z"
+    "key": "nk_3f9c…",
+    "prefix": "nk_3f9c",
+    "scopes": ["sms", "email"],
+    "rateLimit": 100,
+    "tenantId": "default"
   }
 }
 ```
 
-⚠️ **`apiKey` 값은 생성 직후에만 한 번 노출됩니다. 안전한 곳에 보관하세요.**
+⚠️ **`key` 값은 발급 직후에만 한 번 보입니다.** 서버에는 해시만 저장됩니다.
+(`rawKey` 는 이전 버전과의 호환을 위해 같은 값으로 함께 내려갑니다.)
 
-### 2.2 역할별 권한
+### 2.2 범위(scopes)
 
-| 역할 | 권한 |
-|------|------|
-| `admin` | 모든 API |
-| `sms` | SMS 발송 |
-| `email` | 이메일 발송 |
-| `kakao` | 카카오 발송 |
-| `readonly` | 조회만 |
+| 범위 | 쓸 수 있는 API |
+|------|----------------|
+| `all` | 모든 API |
+| `admin` | 관리·조회·부가 기능 API (대부분의 `/api/*`) |
+| `sms` | `/api/sms/*` |
+| `email` | `/api/email/*` |
+
+`scopes` 를 생략하면 `["sms", "email"]` 입니다. `rateLimit` 은 키별 분당 요청 한도입니다.
 
 ### 2.3 API Key 사용
 
-모든 API 호출 시 Authorization 헤더에 포함:
+모든 호출에 Authorization 헤더를 붙입니다.
 
 ```bash
-curl -H "Authorization: Bearer sk_live_abc123..." \
-  http://localhost:3000/api/logs
+curl -H "Authorization: Bearer $API_KEY" http://localhost:3000/api/logs
 ```
+
+### 2.4 테넌트와 키
+
+- 키는 **발급될 때의 테넌트에 묶입니다.** 테넌트 전용 키는 다른 테넌트의 데이터를 보거나 바꿀 수 없고,
+  `X-Tenant-ID` 헤더로 다른 테넌트를 지정하면 403 입니다.
+- 마스터 키와 `default` 테넌트의 키는 **운영자 키**입니다. `X-Tenant-ID: <테넌트 id>` 헤더로 대상 테넌트를 고를 수 있고,
+  생략하면 `default` 테넌트로 동작합니다. 테넌트 생성·삭제(`/api/tenants`)는 운영자 키만 가능합니다.
+- 테넌트 전용 키 발급: 운영자 키로 `X-Tenant-ID` 를 지정해 `POST /api/keys` 를 호출합니다.
+- 요청 본문·쿼리의 `tenantId` 는 무시됩니다.
 
 ---
 
 ## 3. 발송 API
+
+> 이 절의 예시는 테스트(`tests/delivery.test.js`, `tests/api.test.js`)로 확인한 실제 계약입니다.
+> 발송 전에 **수신거부 목록**과 **테넌트 일일 한도**를 확인합니다. 수신거부 대상이면 403 `BLOCKED_RECIPIENT`,
+> 한도를 넘으면 429 `QUOTA_EXCEEDED` 입니다. `?dryRun=true` 또는 `X-Dry-Run: true` 를 붙이면 실제로 보내지 않습니다.
 
 ### 3.1 SMS 발송
 
 #### 단건 발송
 
 ```bash
-curl -X POST http://localhost:3000/api/sms \
+curl -X POST http://localhost:3000/api/sms/send \
   -H "Authorization: Bearer $API_KEY" \
   -H "Content-Type: application/json" \
   -d '{
@@ -139,72 +157,99 @@ curl -X POST http://localhost:3000/api/sms \
   }'
 ```
 
+`type` 을 `"LMS"` 로 주면 장문으로 보내며 `subject` 를 함께 줄 수 있습니다.
+
 #### 템플릿 사용
 
 ```bash
-curl -X POST http://localhost:3000/api/sms \
+curl -X POST http://localhost:3000/api/sms/send-template \
   -H "Authorization: Bearer $API_KEY" \
   -H "Content-Type: application/json" \
   -d '{
     "to": "01012345678",
-    "templateId": 5,
-    "variables": {
-      "name": "홍길동",
-      "code": "123456"
-    }
+    "template": 5,
+    "variables": { "name": "홍길동", "code": "123456" }
+  }'
+```
+
+`template` 에는 템플릿 id 또는 이름을 줍니다.
+
+#### 여러 명에게
+
+```bash
+curl -X POST http://localhost:3000/api/sms/send-bulk \
+  -H "Authorization: Bearer $API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "messages": [
+      { "to": "01012345678", "content": "홍길동님, 주문이 접수되었습니다." },
+      { "to": "01098765432", "content": "김철수님, 주문이 접수되었습니다." }
+    ]
   }'
 ```
 
 #### 예약 발송
 
+예약은 별도 API 입니다 (`admin` 범위). 시각은 ISO 8601 로 주며 UTC 로 저장됩니다.
+
 ```bash
-curl -X POST http://localhost:3000/api/sms \
+curl -X POST http://localhost:3000/api/schedule \
   -H "Authorization: Bearer $API_KEY" \
   -H "Content-Type: application/json" \
   -d '{
-    "to": "01012345678",
+    "type": "SMS",
+    "provider": "sens",
+    "recipient": "01012345678",
     "content": "내일 오전 10시에 회의가 있습니다.",
     "scheduledAt": "2026-04-19T09:55:00+09:00"
   }'
 ```
 
+`GET /api/schedule` 로 목록, `DELETE /api/schedule/:id` 로 취소합니다.
+
 ### 3.2 이메일 발송
 
 ```bash
-curl -X POST http://localhost:3000/api/email \
+curl -X POST http://localhost:3000/api/email/send \
   -H "Authorization: Bearer $API_KEY" \
   -H "Content-Type: application/json" \
   -d '{
     "to": "user@example.com",
     "subject": "회원가입을 환영합니다!",
-    "html": "<h1>안녕하세요, 홍길동님!</h1><p>회원가입이 완료되었습니다.</p>",
-    "attachments": [{
-      "filename": "welcome.pdf",
-      "content": "<base64>"
-    }]
+    "html": "<h1>안녕하세요, 홍길동님!</h1><p>회원가입이 완료되었습니다.</p>"
   }'
 ```
+
+- `to`, `cc`, `bcc` 는 문자열 또는 배열입니다. `provider` 는 `smtp`(기본) / `sendgrid` / `ses`.
+- 첨부 파일은 `multipart/form-data` 로 `files` 필드에 최대 5개까지 붙입니다.
+  ```bash
+  curl -X POST http://localhost:3000/api/email/send \
+    -H "Authorization: Bearer $API_KEY" \
+    -F to=user@example.com -F subject="자료 송부" -F text="첨부를 확인해 주세요." \
+    -F files=@welcome.pdf
+  ```
+- 템플릿 발송은 `POST /api/email/send-template` (`to`, `template`, `variables`).
 
 ### 3.3 카카오 알림톡
 
 ```bash
-curl -X POST http://localhost:3000/api/kakao \
+curl -X POST http://localhost:3000/api/kakao/alimtalk \
   -H "Authorization: Bearer $API_KEY" \
   -H "Content-Type: application/json" \
   -d '{
     "to": "01012345678",
     "templateCode": "TEMPLATE_001",
-    "variables": {
-      "고객명": "홍길동",
-      "주문번호": "ORD-20260418-001"
-    }
+    "variables": { "name": "홍길동", "주문번호": "ORD-20260418-001" },
+    "fallbackSms": true
   }'
 ```
+
+여러 명은 `POST /api/kakao/alimtalk/bulk`, 친구톡은 `POST /api/kakao/friendtalk` 입니다.
 
 ### 3.4 옴니채널 발송 (자동 채널 선택)
 
 ```bash
-curl -X POST http://localhost:3000/api/omnichannel \
+curl -X POST http://localhost:3000/api/omnichannel/send \
   -H "Authorization: Bearer $API_KEY" \
   -H "Content-Type: application/json" \
   -d '{
@@ -259,22 +304,24 @@ curl -X POST http://localhost:3000/api/templates \
 ### 4.3 템플릿 버전 관리 (v20)
 
 ```bash
-# 버전 생성
-POST /api/template-versions
+# 버전 생성 (템플릿 5번)
+POST /api/template-versions/5
 {
-  "templateId": 5,
   "content": "새 버전 내용",
   "changeLog": "문구 개선"
 }
 
-# 버전 목록
-GET /api/template-versions?templateId=5
+# 버전 목록 / 현재 버전
+GET /api/template-versions/5/list
+GET /api/template-versions/5/current
 
 # 승인 워크플로우
-POST /api/template-versions/:versionId/approve
+POST /api/template-versions/version/:versionId/submit
+POST /api/template-versions/version/:versionId/approve
+POST /api/template-versions/version/:versionId/reject
 
 # 롤백
-POST /api/template-versions/:versionId/rollback
+POST /api/template-versions/5/rollback/:versionId
 ```
 
 ---
@@ -344,7 +391,7 @@ curl -X POST http://localhost:3000/api/segments \
 
 ```bash
 # 구독
-POST /api/subscriptions
+POST /api/subscriptions/subscribe
 {
   "address": "user@example.com",
   "channel": "EMAIL",
@@ -352,7 +399,8 @@ POST /api/subscriptions
 }
 
 # 수신거부
-DELETE /api/subscriptions?address=user@example.com&channel=EMAIL
+POST /api/subscriptions/unsubscribe
+{ "address": "user@example.com", "channel": "EMAIL", "reason": "user_request" }
 ```
 
 ---
@@ -483,13 +531,13 @@ POST /api/dsl/trigger
 
 ```bash
 # 전체 요약
-GET /api/analytics?from=2026-04-01&to=2026-04-30
+GET /api/analytics/summary?from=2026-04-01&to=2026-04-30
 
 # 채널별
-GET /api/analytics?groupBy=channel&from=2026-04-01
+GET /api/analytics/channels?from=2026-04-01
 
 # 일별 추이
-GET /api/analytics?groupBy=day&days=30
+GET /api/analytics/daily?days=30
 ```
 
 ### 7.2 딜리버리 리포트
@@ -590,11 +638,7 @@ POST /api/sentiment/analyze
 ### 8.3 발송 시각 최적화 (v22)
 
 ```bash
-POST /api/send-time/recommend
-{
-  "recipient": "user@example.com",
-  "channel": "EMAIL"
-}
+GET /api/send-time/recommend?recipient=user@example.com&channel=EMAIL
 ```
 
 응답:
@@ -609,7 +653,7 @@ POST /api/send-time/recommend
 ### 8.4 참여 예측 (v27)
 
 ```bash
-POST /api/prediction/engagement
+POST /api/prediction/bulk
 {
   "recipients": ["user1@test.com", "user2@test.com"]
 }
@@ -963,17 +1007,22 @@ evtSrc.addEventListener('quota.warning', (e) => {
 
 ```bash
 # 1. 데이터 내보내기 (요청자에게 제공)
-POST /api/gdpr/export
+POST /api/gdpr/requests
 {
+  "requestType": "access",
   "subject": "user@example.com"
 }
 
 # 2. 완전 삭제
-POST /api/gdpr/delete
+POST /api/gdpr/requests
 {
+  "requestType": "delete",
   "subject": "user@example.com",
   "reason": "user_request"
 }
+
+# 3. 접수된 요청 처리 (요청 id 는 위 응답의 data.id)
+POST /api/gdpr/requests/:id/process
 
 # 모든 테이블에서 해당 사용자 데이터 삭제됨
 # 감사 로그에는 기록 유지

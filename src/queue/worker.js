@@ -16,12 +16,16 @@ const logger = require('../utils/logger');
 
 const CONCURRENCY = Number(process.env.QUEUE_CONCURRENCY) || 5;
 
+// 큐 작업은 요청 밖에서 실행되므로, 작업에 실려 온 테넌트로 문맥을 연다
+const { runAsTenant } = require('../tenant/tenantContext');
+const inTenant = (handler) => (job) => runAsTenant(job.data && job.data.tenantId, () => handler(job));
+
 // ─────────────────────────────────────────────
 // SMS 큐 처리
 // ─────────────────────────────────────────────
-getSmsQueue().process('send',         CONCURRENCY, processSms);
-getSmsQueue().process('send-template', CONCURRENCY, processSmsTemplate);
-getSmsQueue().process('send-bulk',    2,            processSmsBulk);
+getSmsQueue().process('send',         CONCURRENCY, inTenant(processSms));
+getSmsQueue().process('send-template', CONCURRENCY, inTenant(processSmsTemplate));
+getSmsQueue().process('send-bulk',    2,            inTenant(processSmsBulk));
 
 async function processSms(job) {
   const { to, content, type, subject, logId } = job.data;
@@ -74,8 +78,8 @@ async function processSmsBulk(job) {
 // ─────────────────────────────────────────────
 // Email 큐 처리
 // ─────────────────────────────────────────────
-getEmailQueue().process('send',          CONCURRENCY, processEmail);
-getEmailQueue().process('send-template', CONCURRENCY, processEmailTemplate);
+getEmailQueue().process('send',          CONCURRENCY, inTenant(processEmail));
+getEmailQueue().process('send-template', CONCURRENCY, inTenant(processEmailTemplate));
 
 async function processEmail(job) {
   const { to, subject, html, text, cc, bcc, provider = 'smtp', files, logId } = job.data;
@@ -109,9 +113,9 @@ async function processEmailTemplate(job) {
 // ─────────────────────────────────────────────
 // Kakao 큐 처리
 // ─────────────────────────────────────────────
-getKakaoQueue().process('alimtalk',      CONCURRENCY, processAlimtalk);
-getKakaoQueue().process('alimtalk-bulk', 2,            processAlimtalkBulk);
-getKakaoQueue().process('friendtalk',    CONCURRENCY, processFriendtalk);
+getKakaoQueue().process('alimtalk',      CONCURRENCY, inTenant(processAlimtalk));
+getKakaoQueue().process('alimtalk-bulk', 2,            inTenant(processAlimtalkBulk));
+getKakaoQueue().process('friendtalk',    CONCURRENCY, inTenant(processFriendtalk));
 
 async function processAlimtalk(job) {
   const { to, templateCode, variables, fallbackSms = true, logId } = job.data;

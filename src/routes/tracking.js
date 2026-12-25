@@ -72,7 +72,8 @@ router.get('/:logId', requireApiKey('admin'), (req, res) => {
  * 전체 추적 목록 (기간 필터)
  */
 router.get('/', requireApiKey('admin'), (req, res) => {
-  const { from, to, type, tenant_id, page = 1, limit = 20 } = req.query;
+  const { from, to, type, page = 1, limit = 20 } = req.query;
+  const tenant_id = req.tenantId;   // 테넌트는 인증에서 결정된 값만 쓴다
   const db = require('../db/database');
 
   const conditions = ['1=1'];
@@ -82,15 +83,16 @@ router.get('/', requireApiKey('admin'), (req, res) => {
   if (type)      { conditions.push('t.type = @type');               params.type = type; }
   if (tenant_id) { conditions.push('t.tenant_id = @tenantId');      params.tenantId = tenant_id; }
 
-  const offset = (parseInt(page) - 1) * parseInt(limit);
+  const lim    = Math.min(200, Math.max(1, parseInt(limit) || 20));
+  const offset = (Math.max(1, parseInt(page) || 1) - 1) * lim;
   const rows   = db.prepare(`
     SELECT t.*, l.recipient, l.subject
     FROM email_tracking t
     LEFT JOIN send_logs l ON t.log_id = l.id
     WHERE ${conditions.join(' AND ')}
     ORDER BY t.created_at DESC
-    LIMIT ${limit} OFFSET ${offset}
-  `).all(params);
+    LIMIT @lim OFFSET @offset
+  `).all({ ...params, lim, offset });
 
   const total = db.prepare(`
     SELECT COUNT(*) as cnt FROM email_tracking t WHERE ${conditions.join(' AND ')}
@@ -98,7 +100,7 @@ router.get('/', requireApiKey('admin'), (req, res) => {
 
   res.json({
     success: true, data: rows,
-    pagination: { page: +page, limit: +limit, total, totalPages: Math.ceil(total / limit) },
+    pagination: { page: Math.max(1, parseInt(page) || 1), limit: lim, total, totalPages: Math.ceil(total / lim) },
   });
 });
 

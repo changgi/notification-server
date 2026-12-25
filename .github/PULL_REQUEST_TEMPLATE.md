@@ -12,9 +12,8 @@
 
 ## 확인한 것
 
-- [ ] `npm run check` 통과 (구문 검사)
-- [ ] `npm run smoke` 통과 (서버 기동 + 전체 API 그룹 응답)
-- [ ] `npm run test:stable` 통과
+- [ ] `npm run verify` 통과 (구문 · 린트 · SQL · 문서 · 전체 테스트 · 스모크)
+- [ ] 번호로 지목하는 자원 경로를 추가했다면 `src/tenant/ownershipGuard.js` 표에 넣었다
 - [ ] 새 라우터를 만들었다면 `src/index.js`에 `app.use(...)`로 연결하고 `scripts/smoke.js`에 경로를 추가했다
 - [ ] 새 테이블·쿼리는 `tenant_id`로 격리된다
 - [ ] 비밀값·개인정보가 코드, 로그, 테스트 데이터에 들어 있지 않다

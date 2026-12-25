@@ -28,12 +28,13 @@ db.exec(`
     scheduled_at DATETIME,
     meta         TEXT,
     created_at   DATETIME DEFAULT (datetime('now','localtime')),
-    updated_at   DATETIME DEFAULT (datetime('now','localtime'))
+    updated_at   DATETIME DEFAULT (datetime('now','localtime')),
+    tenant_id    TEXT DEFAULT 'default'
   );
 
   CREATE TABLE IF NOT EXISTS templates (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
-    name        TEXT NOT NULL UNIQUE,
+    name        TEXT NOT NULL,
     type        TEXT NOT NULL CHECK(type IN ('SMS','EMAIL','BOTH')),
     subject     TEXT,
     content     TEXT NOT NULL,
@@ -42,7 +43,9 @@ db.exec(`
     description TEXT,
     is_active   INTEGER DEFAULT 1,
     created_at  DATETIME DEFAULT (datetime('now','localtime')),
-    updated_at  DATETIME DEFAULT (datetime('now','localtime'))
+    updated_at  DATETIME DEFAULT (datetime('now','localtime')),
+    tenant_id   TEXT DEFAULT 'default',
+    UNIQUE(tenant_id, name)
   );
 
   CREATE TABLE IF NOT EXISTS webhook_logs (
@@ -73,7 +76,8 @@ db.exec(`
     error_msg    TEXT,
     meta         TEXT,
     created_at   DATETIME DEFAULT (datetime('now','localtime')),
-    updated_at   DATETIME DEFAULT (datetime('now','localtime'))
+    updated_at   DATETIME DEFAULT (datetime('now','localtime')),
+    tenant_id    TEXT DEFAULT 'default'
   );
 
   CREATE TABLE IF NOT EXISTS blocklist (
@@ -84,7 +88,8 @@ db.exec(`
     blocked_by TEXT DEFAULT 'system',
     is_active  INTEGER DEFAULT 1,
     created_at DATETIME DEFAULT (datetime('now','localtime')),
-    UNIQUE(channel, address)
+    tenant_id  TEXT DEFAULT 'default',
+    UNIQUE(tenant_id, channel, address)
   );
 
   CREATE INDEX IF NOT EXISTS idx_send_logs_type    ON send_logs(type);
@@ -97,6 +102,84 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_templates_name    ON templates(name);
   CREATE INDEX IF NOT EXISTS idx_webhook_source    ON webhook_logs(source);
 `);
+
+// ── 이전 버전 DB 올리기 (멱등) ───────────────────────────────────
+// 1) 핵심 테이블에 tenant_id 가 없으면 추가한다.
+// 2) templates 의 이름, blocklist 의 (채널, 주소) 유일 제약이 테넌트 구분 없이 전역이면
+//    테이블을 다시 만들어 테넌트 범위로 바꾼다. (SQLite 는 테이블 제약을 고칠 수 없다.)
+//    전역 제약이면 한 테넌트의 템플릿 이름·수신거부가 다른 테넌트와 충돌한다.
+function hasColumn(table, column) {
+  return !!db.prepare(`SELECT 1 FROM pragma_table_xinfo('${table}') WHERE name = ?`).get(column);
+}
+for (const table of ['send_logs', 'templates', 'scheduled_jobs', 'blocklist']) {
+  if (!hasColumn(table, 'tenant_id')) db.exec(`ALTER TABLE ${table} ADD COLUMN tenant_id TEXT DEFAULT 'default'`);
+}
+
+function uniqueColumnSets(table) {
+  return db.prepare(`SELECT name FROM pragma_index_list('${table}') WHERE "unique" = 1`).all()
+    .map(ix => db.prepare(`SELECT name FROM pragma_index_info('${ix.name}') ORDER BY seqno`).all().map(c => c.name).join(','));
+}
+
+function rebuildTable(table, createSql, columns) {
+  logger.info(`[DB] ${table}: 유일 제약을 테넌트 범위로 바꾸기 위해 테이블을 다시 만듭니다`);
+  db.pragma('foreign_keys = OFF');           // DROP 이 다른 테이블의 CASCADE 를 건드리지 않게
+  try {
+    db.transaction(() => {
+      db.exec(createSql.replace(`TABLE ${table}`, `TABLE ${table}__new`));
+      db.exec(`INSERT INTO ${table}__new (${columns}) SELECT ${columns} FROM ${table}`);
+      db.exec(`DROP TABLE ${table}`);
+      db.exec(`ALTER TABLE ${table}__new RENAME TO ${table}`);
+    })();
+  } finally {
+    db.pragma('foreign_keys = ON');
+  }
+}
+
+if (uniqueColumnSets('templates').includes('name')) {
+  rebuildTable('templates', `
+    CREATE TABLE templates (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL,
+      type TEXT NOT NULL CHECK(type IN ('SMS','EMAIL','BOTH')),
+      subject TEXT, content TEXT NOT NULL, html TEXT, variables TEXT, description TEXT,
+      is_active INTEGER DEFAULT 1,
+      created_at DATETIME DEFAULT (datetime('now','localtime')),
+      updated_at DATETIME DEFAULT (datetime('now','localtime')),
+      tenant_id TEXT DEFAULT 'default',
+      UNIQUE(tenant_id, name)
+    )`, 'id, name, type, subject, content, html, variables, description, is_active, created_at, updated_at, tenant_id');
+}
+if (uniqueColumnSets('blocklist').includes('channel,address')) {
+  rebuildTable('blocklist', `
+    CREATE TABLE blocklist (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      channel TEXT NOT NULL CHECK(channel IN ('SMS','EMAIL','ALL')),
+      address TEXT NOT NULL, reason TEXT, blocked_by TEXT DEFAULT 'system',
+      is_active INTEGER DEFAULT 1,
+      created_at DATETIME DEFAULT (datetime('now','localtime')),
+      tenant_id TEXT DEFAULT 'default',
+      UNIQUE(tenant_id, channel, address)
+    )`, 'id, channel, address, reason, blocked_by, is_active, created_at, tenant_id');
+}
+db.exec(`
+  CREATE INDEX IF NOT EXISTS idx_block_address     ON blocklist(address);
+  CREATE INDEX IF NOT EXISTS idx_block_channel     ON blocklist(channel);
+  CREATE INDEX IF NOT EXISTS idx_templates_name    ON templates(name);
+  CREATE INDEX IF NOT EXISTS idx_send_logs_tenant  ON send_logs(tenant_id, created_at);
+  CREATE INDEX IF NOT EXISTS idx_templates_tenant  ON templates(tenant_id);
+  CREATE INDEX IF NOT EXISTS idx_sched_tenant      ON scheduled_jobs(tenant_id);
+`);
+
+// ── 이름 별칭 (읽기 전용 생성 컬럼) ─────────────────────────────
+// 기본 테이블은 type / content 라는 이름을 쓰지만, 이후에 추가된 모듈들은 같은 값을
+// channel / body 라고 부른다. 두 이름이 모두 통하도록 가상 생성 컬럼을 둔다.
+// 값은 원본 컬럼에서 계산되므로 따로 동기화할 필요가 없고, 쓰기는 type / content 로만 한다.
+for (const [table, alias, source] of [
+  ['send_logs', 'channel', 'type'],
+  ['templates', 'channel', 'type'],
+  ['templates', 'body',    'content'],
+]) {
+  if (!hasColumn(table, alias)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${alias} TEXT GENERATED ALWAYS AS (${source}) VIRTUAL`);
+}
 
 logger.info('DB 연결 완료: ' + DB_PATH);
 module.exports = db;

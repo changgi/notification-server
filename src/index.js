@@ -31,9 +31,11 @@ const trackingRoutes = require('./routes/tracking');
 const broadcastRoutes= require('./routes/broadcast');
 const contactRoutes  = require('./routes/contacts');
 const abRoutes       = require('./routes/abtest');
+const abExtraRoutes  = require('./routes/ab');       // status · winner · distribute · delete
 
 // ── 서비스
 const { requireApiKey }         = require('./auth/apiKeyAuth');
+const tenantContext             = require('./tenant/tenantContext');
 const { localeMiddleware }       = require('./i18n/i18nService');
 const { httpMetricsMiddleware }  = require('./metrics/metricsService');
 const { initTenantTables, tenantMiddleware } = require('./tenant/tenantService');
@@ -227,12 +229,25 @@ try { initRetryRuleTables(); } catch (err) { logger.warn('[Init] initRetryRuleTa
 // ── 미들웨어
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ extended: true }));
-app.use(morgan('combined', { stream: { write: m => logger.info(m.trim()) } }));
+// 접근 로그. ?api_key=... (SSE 처럼 헤더를 못 쓰는 경우)가 로그에 남지 않게 가린다.
+morgan.token('safe-url', (req) => (req.originalUrl || req.url).replace(/([?&]api_key=)[^&]*/gi, '$1***'));
+app.use(morgan(':remote-addr - :remote-user [:date[clf]] ":method :safe-url HTTP/:http-version" :status :res[content-length] ":referrer" ":user-agent"',
+  { stream: { write: m => logger.info(m.trim()) } }));
 app.use(httpMetricsMiddleware);
 app.use(localeMiddleware);
 app.use(tenantMiddleware);
+app.use(tenantContext.middleware);   // 이후의 저장소 호출이 요청의 테넌트로 한정된다
+// 테넌트는 인증(헤더·키)으로만 정한다. 본문이나 쿼리에 실린 tenantId 는 버린다.
+// (많은 라우트가 { tenantId: req.tenantId, ...req.body } 형태라 그대로 두면 본문 값이 이긴다.)
+app.use((req, res, next) => {
+  for (const src of [req.body, req.query]) {
+    if (src && typeof src === 'object' && !Array.isArray(src)) { delete src.tenantId; delete src.tenant_id; }
+  }
+  next();
+});
 app.use('/api/', rateLimit({
-  windowMs: 60000, max: 300,
+  // IP 당 분당 요청 수. 프록시 뒤에서 여러 사용자가 한 IP 로 보이면 RATE_LIMIT_PER_MINUTE 로 올린다.
+  windowMs: 60000, max: parseInt(process.env.RATE_LIMIT_PER_MINUTE, 10) || 300,
   message: { success: false, message: '요청이 너무 많습니다' },
 }));
 
@@ -261,6 +276,7 @@ app.use('/api/tracking',  requireApiKey('admin'), trackingRoutes);
 app.use('/api/broadcast', broadcastRoutes);
 app.use('/api/contacts',  contactRoutes);
 app.use('/api/ab',        abRoutes);
+app.use('/api/ab',        abExtraRoutes);   // abRoutes 에 없는 경로만 여기로 넘어온다
 app.use('/api/outbound-webhooks', outboundWebhookRoutes);
 app.use('/api/subscriptions',    subscriptionRoutes);
 app.use('/api/analytics',        analyticsRoutes);
@@ -337,12 +353,8 @@ app.get('/admin',   (req, res) => res.sendFile(path.join(__dirname, 'admin/dashb
 app.get('/monitor', (req, res) => res.sendFile(path.join(__dirname, 'realtime/monitor.html')));
 
 // ── 헬스체크
-app.get('/health', async (req, res) => {
-  const redisOk = await isRedisAvailable().catch(() => false);
-  res.json({
-    status: 'ok', version: '33.0.0', timestamp: new Date().toISOString(),
-    redis: { available: redisOk },
-    features: [
+// 서버가 제공하는 기능 목록 (/ 와 /health 가 함께 쓴다)
+const FEATURES = [
       'sms','email','kakao','templates','scheduled-jobs','blocklist',
       'webhooks','attachments','reports','sdk','swagger','websocket',
       'bull-queue','i18n','prometheus-metrics','csv-export','excel-export',
@@ -371,7 +383,28 @@ app.get('/health', async (req, res) => {
       'campaign-automation','journey-map','ab-analytics-v2',
       'content-calendar','send-simulator','widget-engine',
       'billing-dashboard-v2','rule-dsl-engine','openapi-generator',
-    ],
+    ];
+const VERSION = require('../package.json').version;
+
+app.get('/health', async (req, res) => {
+  const redisOk = await isRedisAvailable().catch(() => false);
+  res.json({
+    status: 'ok', version: VERSION, timestamp: new Date().toISOString(),
+    redis: { available: redisOk },
+    features: FEATURES,
+  });
+});
+
+// ── 루트: 서버 소개와 주요 링크
+app.get('/', (req, res) => {
+  res.json({
+    name: 'Notification Server',
+    version: VERSION,
+    features: FEATURES,
+    links: {
+      dashboard: '/admin', docs: '/api/docs', openapi: '/api/openapi/spec.json',
+      graphql: '/api/graphql/playground', health: '/healthz/full',
+    },
   });
 });
 
@@ -401,7 +434,7 @@ if (process.env.NODE_ENV !== 'test') {
   initSocketServer(httpServer);
   httpServer.listen(PORT, async () => {
     const redisOk = await isRedisAvailable().catch(() => false);
-    logger.info(`🚀 Notification Server v33 → http://localhost:${PORT}`);
+    logger.info(`🚀 Notification Server v${VERSION} → http://localhost:${PORT}`);
     logger.info(`🎛  관리자 대시보드   → http://localhost:${PORT}/admin`);
     logger.info(`📡  실시간 모니터    → http://localhost:${PORT}/monitor`);
     logger.info(`📖  API 문서         → http://localhost:${PORT}/api/docs`);

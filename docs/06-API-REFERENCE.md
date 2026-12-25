@@ -2,6 +2,12 @@
 
 > 주요 엔드포인트의 상세 스펙, 파라미터, 응답 형식
 
+> ⚠️ **이 문서의 신뢰 범위**
+> - **2절(발송 API)** 은 테스트로 확인한 실제 계약입니다.
+> - 문서에 적힌 **모든 경로**는 `npm run check:docs` 가 서버의 실제 라우트와 대조합니다 (없는 경로가 있으면 실패).
+> - 3절 이후의 **요청·응답 본문 예시**는 설계 당시 의도를 기준으로 쓰였고 건별로 검증하지 않았습니다.
+>   필드가 다르면 아래 자동 생성 스펙과 `src/routes/*.js` 가 기준입니다.
+
 > **전체 API 스펙은 Swagger/OpenAPI에서 자동 생성됩니다:**
 > - http://localhost:3000/api/docs (Swagger UI)
 > - http://localhost:3000/api/openapi/ (내장 Swagger UI)
@@ -82,154 +88,99 @@ Authorization: Bearer <API_KEY>
 
 ## 2. 발송 API
 
+> 공통: 발송 전에 수신거부 목록과 테넌트 일일 한도를 확인합니다.
+> 수신거부 대상 → **403** `{"code":"BLOCKED_RECIPIENT"}`, 한도 초과 → **429** `{"code":"QUOTA_EXCEEDED"}`.
+> `?dryRun=true` 또는 `X-Dry-Run: true` 이면 보내지 않고 `{"dryRun": true}` 로 답합니다.
+> 발송에 실패하면 발송사 오류 상태(또는 500)와 함께 `logId` 를 돌려주며, 이력에는 `failed` 로 남습니다.
+
 ### 2.1 SMS 발송
 
-**`POST /api/sms`**
+| 메서드·경로 | 본문 |
+|-------------|------|
+| **`POST /api/sms/send`** | `to`✅, `content`✅, `type`(`SMS`\|`LMS`), `subject` |
+| **`POST /api/sms/send-template`** | `to`✅, `template`✅ (id 또는 이름), `variables` |
+| **`POST /api/sms/send-bulk`** | `messages`✅ `[{ to, content }]`, `type` |
+| **`GET /api/sms/status/:requestId`** | — (발송사 접수 상태 조회) |
 
-**권한**: `admin`, `sms`
+**범위**: `sms` 또는 `all`
 
-**요청 본문:**
+**요청:**
 ```json
-{
-  "to": "01012345678",
-  "content": "안녕하세요!",
-  "from": "01099998888",
-  "templateId": 5,
-  "variables": { "name": "홍길동" },
-  "scheduledAt": "2026-04-19T10:00:00+09:00",
-  "tags": ["marketing"],
-  "metadata": { "userId": 1234 },
-  "dryRun": false
-}
+{ "to": "01012345678", "content": "안녕하세요!" }
 ```
 
-**필드:**
-
-| 필드 | 타입 | 필수 | 설명 |
-|------|------|------|------|
-| to | string | ✅ | 수신자 전화번호 |
-| content | string | ⚠️ | 발송 내용 (templateId가 없을 때 필수) |
-| from | string | - | 발신번호 (기본값 사용 시 생략) |
-| templateId | integer | - | 템플릿 ID |
-| variables | object | - | 템플릿 치환 변수 |
-| scheduledAt | ISO 8601 | - | 예약 발송 시각 |
-| tags | string[] | - | 태그 (분석용) |
-| metadata | object | - | 추가 메타데이터 |
-| dryRun | boolean | - | 실제 발송 없이 검증만 |
-
-**응답 (201):**
+**응답 (200):**
 ```json
 {
   "success": true,
+  "message": "SMS 발송 완료",
   "data": {
-    "logId": 12345,
-    "status": "queued",
-    "channel": "SMS",
-    "recipient": "01012345678",
-    "messageType": "SMS",
-    "cost": 8,
-    "scheduledAt": "2026-04-19T10:00:00+09:00"
+    "provider": "sens",
+    "requestId": "RSSA-1700000000000-1234-12345678-abcDEFgh",
+    "statusCode": "202",
+    "statusName": "success",
+    "logId": 12345
   }
 }
 ```
 
-**에러 응답:**
-
-| 상태 | 메시지 | 원인 |
-|------|--------|------|
-| 400 | `to is required` | 필수 필드 누락 |
-| 400 | `Invalid phone format` | 전화번호 형식 오류 |
-| 403 | `Recipient in blocklist` | 블록리스트 포함 |
-| 403 | `Recipient unsubscribed` | 수신거부 상태 |
-| 429 | `Rate limit exceeded` | 제한 초과 |
-| 500 | `Provider error: ...` | SMS 프로바이더 오류 |
-
 ### 2.2 이메일 발송
 
-**`POST /api/email`**
+| 메서드·경로 | 본문 |
+|-------------|------|
+| **`POST /api/email/send`** | `to`✅, `subject`✅, `html` 또는 `text`✅, `cc`, `bcc`, `provider`(`smtp`\|`sendgrid`\|`ses`) |
+| **`POST /api/email/send-template`** | `to`✅, `template`✅, `variables`, `cc`, `bcc`, `provider` |
+| **`POST /api/email/send-multi`** | 위와 같고 `providers` 배열 순서대로 시도 |
 
-**권한**: `admin`, `email`
+**범위**: `email` 또는 `all`. `to`·`cc`·`bcc` 는 문자열 또는 배열.
+첨부는 `multipart/form-data` 의 `files` 필드(최대 5개).
 
-**요청 본문:**
+**응답 (200):**
 ```json
 {
-  "to": "user@example.com",
-  "subject": "안녕하세요!",
-  "html": "<p>이메일 내용</p>",
-  "text": "평문 버전",
-  "from": "noreply@your-domain.com",
-  "replyTo": "support@your-domain.com",
-  "cc": ["cc@example.com"],
-  "bcc": ["bcc@example.com"],
-  "templateId": 10,
-  "variables": { "name": "홍길동" },
-  "attachments": [{
-    "filename": "invoice.pdf",
-    "content": "<base64>",
-    "contentType": "application/pdf"
-  }],
-  "trackOpens": true,
-  "trackClicks": true
+  "success": true,
+  "message": "이메일 발송 완료",
+  "data": { "provider": "smtp", "messageId": "<abc@example.com>", "logId": 12346, "attachments": 0 }
 }
 ```
 
 ### 2.3 카카오 알림톡
 
-**`POST /api/kakao`**
+| 메서드·경로 | 본문 |
+|-------------|------|
+| **`POST /api/kakao/alimtalk`** | `to`✅, `templateCode`✅, `variables`, `fallbackSms`(기본 true), `fallbackContent` |
+| **`POST /api/kakao/alimtalk/bulk`** | 여러 수신자 |
+| **`POST /api/kakao/friendtalk`** | 친구톡 |
+| **`GET /api/kakao/templates`**, **`GET /api/kakao/status/:mid`** | 조회 |
 
-**권한**: `admin`, `kakao`
-
-**요청 본문:**
-```json
-{
-  "to": "01012345678",
-  "templateCode": "TEMPLATE_001",
-  "variables": {
-    "고객명": "홍길동",
-    "주문번호": "ORD-001"
-  },
-  "failbackSms": true,
-  "failbackContent": "카카오톡 전송 실패 시 SMS 내용"
-}
-```
+**범위**: `admin` 또는 `all`
 
 ### 2.4 옴니채널 발송
 
-**`POST /api/omnichannel`**
+**`POST /api/omnichannel/send`** (여러 명: **`POST /api/omnichannel/send-bulk`**)
 
-**권한**: `admin`
+**범위**: `admin` 또는 `all`
 
-채널 우선순위대로 시도하여 첫 성공 시 종료합니다.
-
-**요청 본문:**
 ```json
 {
   "recipient": "user@example.com",
-  "channels": ["KAKAO", "SMS", "EMAIL"],
+  "channels": ["EMAIL", "SMS"],
   "subject": "주문 확인",
-  "content": "주문번호 #12345",
-  "templateIds": {
-    "EMAIL": 10,
-    "SMS": 11,
-    "KAKAO": "TPL_001"
-  }
+  "content": "주문번호 #12345 접수 완료",
+  "strategy": "first_success"
 }
 ```
 
-**응답:**
-```json
-{
-  "success": true,
-  "data": {
-    "attemptedChannels": ["KAKAO", "SMS"],
-    "successChannel": "SMS",
-    "logId": 12346,
-    "reason": "KAKAO 템플릿 미승인"
-  }
-}
-```
+`templateId`·`variables` 로 템플릿을 쓸 수 있습니다. 채널 순서대로 시도하며 결과는 `data.results` 에 채널별로 담깁니다.
 
-### 2.5 대량 발송 (Broadcast)
+### 2.5 예약 발송
+
+**`POST /api/schedule`** — `type`✅(`SMS`\|`EMAIL`), `recipient`✅, `scheduledAt`✅(ISO 8601, 미래 시각),
+`provider`, `subject`, `content`, `html`, `template`, `variables`, `retryMax`(0~5, 기본 3)
+
+**`GET /api/schedule`** 목록 · **`DELETE /api/schedule/:id`** 취소. 범위: `admin`.
+
+### 2.6 대량 발송 (Broadcast)
 
 **`POST /api/broadcast`**
 
@@ -286,7 +237,7 @@ Authorization: Bearer <API_KEY>
 
 ### 3.5 템플릿 렌더링 (미리보기)
 
-**`POST /api/templates/:id/render`**
+**`POST /api/templates/:id/preview`**
 
 ```json
 {
@@ -345,12 +296,12 @@ Authorization: Bearer <API_KEY>
 }
 ```
 
-`GET /api/contact-import/jobs/:jobId` 로 진행 상황 조회.
+`GET /api/contact-import/jobs` 로 작업 목록·진행 상황, `GET /api/contact-import/jobs/:jobId/errors` 로 실패 행을 조회합니다.
 
 ### 4.4 구독 관리
 
-**`POST /api/subscriptions`** — 구독 생성
-**`DELETE /api/subscriptions`** — 수신거부
+**`POST /api/subscriptions/subscribe`** — 구독 (`address`, `channel`, `category`)
+**`POST /api/subscriptions/unsubscribe`** — 수신거부 (`address`, `channel`, `reason`)
 **`GET /api/subscriptions?address=...&channel=...`** — 구독 상태 조회
 
 ---
@@ -381,7 +332,7 @@ Authorization: Bearer <API_KEY>
 
 ### 5.3 세그먼트 통계
 
-**`GET /api/segments/:id/stats`**
+**`GET /api/segments/stats`** (전체) · **`GET /api/segments/:id`** (세그먼트별 인원 포함)
 
 ---
 
@@ -462,7 +413,7 @@ Authorization: Bearer <API_KEY>
 
 ### 7.1 통합 분석
 
-**`GET /api/analytics`**
+**`GET /api/analytics/summary`** · `/channels` · `/daily` · `/monthly` · `/heatmap` · `/top-recipients`
 
 쿼리 파라미터:
 - `from`, `to` — 기간 (ISO 날짜)
@@ -571,19 +522,13 @@ Authorization: Bearer <API_KEY>
 
 ### 8.3 발송 시각 최적화
 
-**`POST /api/send-time/recommend`**
+**`GET /api/send-time/recommend?recipient=user@example.com&channel=EMAIL`**
 
-```json
-{
-  "recipient": "user@example.com",
-  "channel": "EMAIL",
-  "timezone": "Asia/Seoul"
-}
-```
+여러 명은 **`POST /api/send-time/recommend-bulk`** `{ "recipients": [...], "channel": "EMAIL" }`.
 
 ### 8.4 참여 예측
 
-**`POST /api/prediction/engagement`**
+**`POST /api/prediction/bulk`** (한 명은 `GET /api/prediction/recipient?recipient=...`)
 
 ```json
 {
@@ -758,8 +703,7 @@ Authorization: Bearer <API_KEY>
 ```bash
 GET    /api/keys              # 목록
 POST   /api/keys              # 생성
-DELETE /api/keys/:id          # 삭제
-POST   /api/keys/:id/rotate   # 로테이션
+DELETE /api/keys/:id          # 폐기 (교체는 새 키 발급 후 기존 키 폐기)
 ```
 
 ### 11.2 테넌트 관리
@@ -774,9 +718,10 @@ DELETE /api/tenants/:id
 ### 11.3 할당량
 
 ```bash
-GET  /api/quota                    # 현재 상태
-POST /api/quota/plans              # 플랜 생성
-POST /api/quota/plans/:id/assign   # 테넌트 배정
+GET    /api/quota/usage             # 현재 사용량
+GET    /api/quota/plans             # 채널별 한도
+PUT    /api/quota/plans             # 한도 설정 (요청한 테넌트에 적용)
+DELETE /api/quota/plans/:channel    # 한도 제거
 ```
 
 ### 11.4 감사 로그
@@ -788,9 +733,9 @@ GET /api/audit?action=send.sms&actor=user@...&from=2026-04-01
 ### 11.5 GDPR
 
 ```bash
-POST /api/gdpr/export        # 데이터 내보내기
-POST /api/gdpr/delete        # 완전 삭제
-POST /api/gdpr/consent       # 동의 기록
+POST /api/gdpr/requests               # 요청 접수 { requestType: access|delete|portability|…, subject }
+POST /api/gdpr/requests/:id/process   # 처리
+POST /api/gdpr/consents               # 동의 기록 { subject, purpose, granted }
 ```
 
 ### 11.6 헬스체크

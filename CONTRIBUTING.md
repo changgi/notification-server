@@ -16,20 +16,34 @@ Redis 가 없어도 서버는 뜹니다(큐 대신 직접 발송). Node.js 18 �
 
 ## 변경 전에 돌려 볼 것
 
-| 명령 | 무엇을 확인하나 | 소요 |
-|------|----------------|------|
-| `npm run check` | 모든 JS 파일의 구문 | 수 초 |
-| `npm run smoke` | 서버를 실제로 띄워 79개 경로 그룹이 응답하는지, 인증이 걸려 있는지 | 10초 안팎 |
-| `npm run test:stable` | 항상 통과해야 하는 5개 테스트 스위트 | 수 초 |
-| `npm test` | 전체 테스트. 현재 일부가 실패합니다 → [docs/KNOWN-ISSUES.md](docs/KNOWN-ISSUES.md) | 3~4분 |
+```bash
+npm run verify     # 아래 여섯 가지를 차례로 실행. 2~3분
+```
 
-앞의 세 가지는 CI 에서 **필수**입니다. PR 이 이 셋을 깨면 병합되지 않습니다.
+| 명령 | 무엇을 확인하나 |
+|------|----------------|
+| `npm run check` | 모든 JS 파일의 구문 |
+| `npm run lint` | 정의되지 않은 변수·함수 사용 |
+| `npm run check:sql` | 코드의 모든 SQL 이 실제 스키마와 맞는지 |
+| `npm run check:docs` | 문서·SDK·CLI·관리 화면에 적힌 경로와 환경 변수가 실제 코드에 있는지 |
+| `npm test` | 전체 테스트 |
+| `npm run smoke` | 서버를 실제로 띄워 모든 API 그룹이 응답하고 인증이 걸려 있는지 |
+
+여섯 가지 모두 CI 에서 **필수**입니다. 하나라도 깨지면 병합되지 않습니다.
+
+## 테스트를 쓸 때
+
+- DB 스키마를 손으로 흉내 내지 마세요. `tests/helpers/setupEnv.js` 가 파일마다 임시 SQLite 를 만들고,
+  서버 코드가 실제 스키마를 올립니다.
+- 발송 서비스(`smsService`, `emailService`)를 통째로 가짜로 바꾸면 그 안의 결함이 보이지 않습니다.
+  발송 결과가 중요한 테스트는 `tests/delivery.test.js` 처럼 **전송 계층(axios, nodemailer)만** 바꾸세요.
+- 번호로 지목하는 새 자원 경로를 추가하면 `src/tenant/ownershipGuard.js` 의 표에 한 줄 추가하세요.
+  `tests/ownership.test.js` 가 표 전체를 자동으로 검사합니다.
 
 ## 가장 도움이 되는 기여
 
-[docs/KNOWN-ISSUES.md](docs/KNOWN-ISSUES.md) 의 실패 테스트 84개를 줄이는 일입니다.
-대부분 테스트가 예전 API 형식을 기준으로 쓰여 있어 생긴 불일치입니다. 한 스위트씩 고쳐서
-`package.json` 의 `test:stable` 목록에 옮겨 주시면 됩니다.
+[docs/KNOWN-ISSUES.md](docs/KNOWN-ISSUES.md) 의 "미확인" 항목을 확인해 테스트로 고정하는 일입니다.
+특히 수신자 주소로 조회하는 경로의 테넌트 분리, 실제 발송사 계정으로의 발송 확인이 필요합니다.
 
 ## 새 기능을 추가할 때
 

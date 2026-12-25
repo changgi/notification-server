@@ -49,12 +49,14 @@ function listCampaigns({ tenantId, status, page = 1, limit = 20 } = {}) {
   if (tenantId) { conditions.push('tenant_id = @tenantId'); params.tenantId = tenantId; }
   if (status)   { conditions.push('status = @status');      params.status   = status;   }
 
-  const offset = (parseInt(page) - 1) * parseInt(limit);
+  // limit·page 는 숫자로 고정한 뒤 바인딩한다 (문자열을 SQL 에 끼워 넣지 않는다)
+  limit = Math.min(500, Math.max(1, parseInt(limit) || 20));
+  page  = Math.max(1, parseInt(page) || 1);
   const rows   = db.prepare(`
     SELECT * FROM broadcast_campaigns
     WHERE ${conditions.join(' AND ')}
-    ORDER BY id DESC LIMIT ${limit} OFFSET ${offset}
-  `).all(params);
+    ORDER BY id DESC LIMIT @limit OFFSET @offset
+  `).all({ ...params, limit, offset: (page - 1) * limit });
 
   const total = db.prepare(`
     SELECT COUNT(*) as cnt FROM broadcast_campaigns WHERE ${conditions.join(' AND ')}

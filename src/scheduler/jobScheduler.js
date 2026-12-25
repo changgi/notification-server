@@ -6,6 +6,11 @@ const { sendEmail } = require('../services/emailService');
 const { renderTemplate } = require('../templates/templateEngine');
 const { isBlocked } = require('../blocklist/blocklistService');
 const logger = require('../utils/logger');
+const { currentTenantId, runAsTenant } = require('../tenant/tenantContext');
+
+// 예약 시각은 항상 UTC ISO 문자열(예: 2026-12-25T01:00:00.000Z)로 저장한다.
+// 형식이 하나여야 문자열 비교(scheduled_at <= 지금)가 시간 순서와 일치한다.
+const toIso = (value) => new Date(value).toISOString();
 
 const POLL_INTERVAL_MS = 30 * 1000; // 30초마다 폴링
 let schedulerTimer = null;
@@ -20,10 +25,10 @@ function scheduleJob({
   const stmt = db.prepare(`
     INSERT INTO scheduled_jobs
       (type, provider, recipient, subject, content, html, template_id, variables,
-       scheduled_at, retry_max, meta)
+       scheduled_at, retry_max, meta, tenant_id)
     VALUES
       (@type, @provider, @recipient, @subject, @content, @html, @templateId, @variables,
-       @scheduledAt, @retryMax, @meta)
+       @scheduledAt, @retryMax, @meta, @tenantId)
   `);
   const result = stmt.run({
     type,
@@ -34,8 +39,9 @@ function scheduleJob({
     html: html || null,
     templateId: templateId || null,
     variables: variables ? JSON.stringify(variables) : null,
-    scheduledAt,
+    scheduledAt: toIso(scheduledAt),
     retryMax,
+    tenantId: currentTenantId(),
     meta: Object.keys(meta).length ? JSON.stringify(meta) : null,
   });
   logger.info('예약 잡 등록', { jobId: result.lastInsertRowid, type, scheduledAt });
@@ -46,7 +52,7 @@ function scheduleJob({
 // 예약 잡 취소
 // ─────────────────────────────────────────────
 function cancelJob(id) {
-  const row = db.prepare("SELECT * FROM scheduled_jobs WHERE id = ? AND status = 'pending'").get(id);
+  const row = db.prepare("SELECT * FROM scheduled_jobs WHERE id = ? AND status = 'pending' AND tenant_id = ?").get(id, currentTenantId());
   if (!row) return false;
   db.prepare("UPDATE scheduled_jobs SET status = 'cancelled', updated_at = datetime('now','localtime') WHERE id = ?").run(id);
   logger.info('예약 잡 취소', { jobId: id });
@@ -57,8 +63,8 @@ function cancelJob(id) {
 // 예약 잡 목록 조회
 // ─────────────────────────────────────────────
 function listJobs({ status, type, page = 1, limit = 20 } = {}) {
-  const conditions = [];
-  const params = {};
+  const conditions = ['tenant_id = @tenantId'];
+  const params = { tenantId: currentTenantId() };
   if (status) { conditions.push('status = @status'); params.status = status; }
   if (type)   { conditions.push('type = @type');     params.type = type; }
   const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
@@ -156,10 +162,10 @@ async function runJob(job) {
       db.prepare(`
         UPDATE scheduled_jobs
         SET status='pending', retry_count=@retry, error_msg=@msg,
-            scheduled_at=datetime('now','+' || @delay || ' minutes','localtime'),
+            scheduled_at=@nextAt,
             updated_at=datetime('now','localtime')
         WHERE id=@id
-      `).run({ id: job.id, retry: nextRetry, msg: err.message, delay: nextRetry * 5 });
+      `).run({ id: job.id, retry: nextRetry, msg: err.message, nextAt: toIso(Date.now() + nextRetry * 5 * 60000) });
       logger.warn('예약 잡 재시도 예약', { jobId: job.id, retryCount: nextRetry, nextMinutes: nextRetry * 5 });
     } else {
       db.prepare(`
@@ -176,7 +182,7 @@ async function runJob(job) {
 // 폴링 루프: 30초마다 실행 대기 중인 잡 처리
 // ─────────────────────────────────────────────
 async function pollJobs() {
-  const now = new Date().toISOString().replace('T', ' ').slice(0, 19);
+  const now = toIso(Date.now());
 
   // processing 상태로 lock
   const jobs = db.prepare(`
@@ -195,7 +201,8 @@ async function pollJobs() {
     );
   })(jobs.map(j => j.id));
 
-  await Promise.allSettled(jobs.map(job => runJob(job)));
+  // 각 잡은 등록한 테넌트의 문맥에서 실행한다 (수신거부·템플릿·발송 이력이 그 테넌트 것으로 처리된다)
+  await Promise.allSettled(jobs.map(job => runAsTenant(job.tenant_id, () => runJob(job))));
 }
 
 // ─────────────────────────────────────────────
@@ -216,4 +223,4 @@ function stop() {
   }
 }
 
-module.exports = { scheduleJob, cancelJob, listJobs, start, stop };
+module.exports = { scheduleJob, cancelJob, listJobs, start, stop, pollJobs };

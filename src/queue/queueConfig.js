@@ -6,13 +6,10 @@ const logger = require('../utils/logger');
 // ── Redis 연결 설정 ─────────────────────────────
 const REDIS_URL = process.env.REDIS_URL || 'redis://localhost:6379';
 
-// Bull 용 Redis 연결 옵션 (3개 연결: client, subscriber, bclient)
-function makeRedisOpts() {
-  if (REDIS_URL.startsWith('rediss://')) {
-    return { url: REDIS_URL, tls: {} };
-  }
-  return { url: REDIS_URL };
-}
+// Bull 은 접속 주소를 생성자의 두 번째 인자(URL 문자열)로 받는다.
+// redis 옵션 객체 안의 url 키는 무시되어 127.0.0.1:6379 로 붙으므로 쓰면 안 된다.
+// rediss:// (TLS) 일 때만 tls 옵션을 더한다.
+const BULL_REDIS_EXTRA = REDIS_URL.startsWith('rediss://') ? { tls: {} } : {};
 
 // 헬스체크용 단일 Redis 클라이언트
 let redisClient = null;
@@ -53,8 +50,8 @@ const queues = {};
 function createQueue(name, opts = {}) {
   if (queues[name]) return queues[name];
 
-  const queue = new Bull(name, {
-    redis: makeRedisOpts(),
+  const queue = new Bull(name, REDIS_URL, {
+    redis: BULL_REDIS_EXTRA,
     defaultJobOptions: {
       attempts:    3,
       backoff:     { type: 'exponential', delay: 5000 },   // 5s → 10s → 20s

@@ -13,24 +13,17 @@ env:
 
 jobs:
   # ─────────────────────────────────────────
-  # 1. 필수 검증 — 구문 · 스모크 · 안정 테스트
-  #    (이 잡이 통과해야 빌드로 넘어간다)
+  # 1. 필수 검증 — 구문 · 린트 · SQL · 전체 테스트 · 스모크
+  #    (이 잡이 통과해야 빌드로 넘어간다. 로컬에서는 `npm run verify` 한 번으로 같은 검사를 돌린다)
+  #    외부 발송은 테스트에서 전송 계층을 대체하므로 실제로 일어나지 않는다.
   # ─────────────────────────────────────────
   verify:
-    name: ✅ Verify (syntax · smoke · stable tests)
+    name: ✅ Verify (syntax · lint · sql · tests · smoke)
     runs-on: ubuntu-latest
-    env:   # 테스트용 더미 값 (실제 발송은 일어나지 않는다)
-      MASTER_API_KEY:     test-master-key
-      NAVER_ACCESS_KEY:   test
-      NAVER_SECRET_KEY:   test
-      NAVER_SERVICE_ID:   test
-      NAVER_SENDER_PHONE: '01000000000'
-      SMTP_HOST:          localhost
-      SMTP_USER:          test@test.com
-      SMTP_PASS:          test
-      SMTP_FROM_NAME:     테스트
-      SMTP_FROM_EMAIL:    test@test.com
+    env:
+      MASTER_API_KEY: test-master-key
     strategy:
+      fail-fast: false
       matrix:
         node-version: ['18', '20', '22']
     steps:
@@ -46,44 +39,27 @@ jobs:
       - name: 구문 검사 (전체 JS)
         run: npm run check
 
+      - name: 린트 (정의되지 않은 식별자 등)
+        run: npm run lint
+
+      - name: SQL 점검 (모든 쿼리를 실제 스키마에 대해 준비)
+        run: npm run check:sql
+
+      - name: 전체 테스트
+        run: npm test
+
       - name: 스모크 테스트 (서버 기동 + 전체 API 그룹 응답 확인)
         run: npm run smoke
 
-      - name: 안정 테스트 스위트
-        env:
-          NODE_ENV: test
-        run: npm run test:stable
-
   # ─────────────────────────────────────────
-  # 2. 전체 테스트 — 알려진 실패 포함 (참고용, 비차단)
-  #    현황은 docs/KNOWN-ISSUES.md 참고.
-  #    실패가 모두 해소되면 continue-on-error 를 제거할 것.
+  # 2. 커버리지 리포트 (결과물 보관용)
   # ─────────────────────────────────────────
-  full-tests:
-    name: 🧪 Full test suite (non-blocking)
+  coverage:
+    name: 📊 Coverage report
     runs-on: ubuntu-latest
-    continue-on-error: true
-    env:   # 테스트용 더미 값 (실제 발송은 일어나지 않는다)
-      MASTER_API_KEY:     test-master-key
-      NAVER_ACCESS_KEY:   test
-      NAVER_SECRET_KEY:   test
-      NAVER_SERVICE_ID:   test
-      NAVER_SENDER_PHONE: '01000000000'
-      SMTP_HOST:          localhost
-      SMTP_USER:          test@test.com
-      SMTP_PASS:          test
-      SMTP_FROM_NAME:     테스트
-      SMTP_FROM_EMAIL:    test@test.com
-      REDIS_URL:          redis://localhost:6379
-    services:
-      redis:
-        image: redis:7-alpine
-        ports: ['6379:6379']
-        options: >-
-          --health-cmd "redis-cli ping"
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
+    needs: verify
+    env:
+      MASTER_API_KEY: test-master-key
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -91,9 +67,7 @@ jobs:
           node-version: '20'
           cache: 'npm'
       - run: npm ci
-      - name: Run all tests
-        env:
-          NODE_ENV: test
+      - name: Run all tests with coverage
         run: npm run test:ci
       - name: Upload test results
         uses: actions/upload-artifact@v4

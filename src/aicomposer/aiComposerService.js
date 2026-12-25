@@ -8,6 +8,7 @@ const path     = require('path');
 const logger   = require('../utils/logger');
 
 const DB_PATH = require('../db/dbPath');
+const { insertTemplate } = require('../templates/templateStore');
 const getDb   = () => new Database(DB_PATH);
 
 // ── 테이블 초기화 ──────────────────────────────────────────────────
@@ -41,6 +42,20 @@ function initAiComposerTables() {
 }
 
 // ── 메시지 생성 ───────────────────────────────────────────────────
+// Claude API 호출 설정.
+// ANTHROPIC_API_KEY 가 없으면 외부로 요청하지 않고 곧바로 내장 기본 문안(폴백)을 쓴다.
+const ANTHROPIC_URL = 'https://api.anthropic.com/v1/messages';
+const AI_MODEL = process.env.AI_MODEL || 'claude-sonnet-5-6';
+function anthropicHeaders() {
+  const key = process.env.ANTHROPIC_API_KEY;
+  if (!key) throw new Error('ANTHROPIC_API_KEY 미설정');
+  return {
+    'Content-Type': 'application/json',
+    'x-api-key': key,
+    'anthropic-version': process.env.ANTHROPIC_VERSION || '2026-10-21',
+  };
+}
+
 /**
  * Claude API로 메시지 초안 생성
  * @param {object} opts
@@ -64,11 +79,11 @@ async function compose({
   let subject = '', body = '', variantList = [], tokensUsed = 0;
 
   try {
-    const res = await fetch('https://api.anthropic.com/v1/messages', {
+    const res = await fetch(ANTHROPIC_URL, {
       method : 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: anthropicHeaders(),
       body   : JSON.stringify({
-        model     : 'claude-sonnet-4-20250514',
+        model     : AI_MODEL,
         max_tokens: 1000,
         messages  : [{ role: 'user', content: prompt }],
       }),
@@ -120,11 +135,11 @@ async function compose({
 async function translate(text, { from = 'ko', to = 'en' } = {}) {
   const LANG = { ko: '한국어', en: '영어', ja: '일본어', zh: '중국어', es: '스페인어' };
   try {
-    const res = await fetch('https://api.anthropic.com/v1/messages', {
+    const res = await fetch(ANTHROPIC_URL, {
       method : 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: anthropicHeaders(),
       body   : JSON.stringify({
-        model     : 'claude-sonnet-4-20250514',
+        model     : AI_MODEL,
         max_tokens: 1000,
         messages  : [{
           role: 'user',
@@ -146,11 +161,11 @@ async function translate(text, { from = 'ko', to = 'en' } = {}) {
  */
 async function improve(text, { channel = 'EMAIL', goal = '오픈율 향상' } = {}) {
   try {
-    const res = await fetch('https://api.anthropic.com/v1/messages', {
+    const res = await fetch(ANTHROPIC_URL, {
       method : 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: anthropicHeaders(),
       body   : JSON.stringify({
-        model     : 'claude-sonnet-4-20250514',
+        model     : AI_MODEL,
         max_tokens: 1000,
         messages  : [{
           role: 'user',
@@ -172,11 +187,11 @@ async function improve(text, { channel = 'EMAIL', goal = '오픈율 향상' } = 
  */
 async function generateSubjectLines(topic, { count = 5, tone = 'friendly', language = 'ko' } = {}) {
   try {
-    const res = await fetch('https://api.anthropic.com/v1/messages', {
+    const res = await fetch(ANTHROPIC_URL, {
       method : 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: anthropicHeaders(),
       body   : JSON.stringify({
-        model     : 'claude-sonnet-4-20250514',
+        model     : AI_MODEL,
         max_tokens: 500,
         messages  : [{
           role: 'user',
@@ -219,10 +234,10 @@ function approveAndSave(compositionId, tenantId = 'default') {
   const comp = db.prepare('SELECT * FROM ai_compositions WHERE id=? AND tenant_id=?').get(compositionId, tenantId);
   if (!comp) { db.close(); throw new Error('작성물 없음'); }
 
-  const tplId = db.prepare(`
-    INSERT INTO templates(tenant_id,name,channel,subject,body)
-    VALUES(?,?,?,?,?)
-  `).run(tenantId, `[AI] ${comp.purpose} (${comp.language})`, comp.channel, comp.subject, comp.body).lastInsertRowid;
+  const tplId = insertTemplate(db, {
+    tenantId, name: `[AI] ${comp.purpose} (${comp.language})`,
+    channel: comp.channel, subject: comp.subject, body: comp.body,
+  });
 
   db.prepare('UPDATE ai_compositions SET was_approved=1, template_id=? WHERE id=?').run(tplId, compositionId);
   db.close();

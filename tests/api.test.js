@@ -1,164 +1,29 @@
-// tests/api.test.js  (v10 완성판)
-process.env.NODE_ENV = 'test';
-process.env.MASTER_API_KEY = 'nk_test_master_key_12345';
+// tests/api.test.js
+// 주요 REST 엔드포인트 통합 테스트. 외부 발송(SMS·이메일·카카오)만 목으로 대체하고
+// DB·인증·라우팅은 실제 코드를 쓴다. 환경 준비는 tests/helpers/setupEnv.js.
 
-jest.mock('../src/db/database', () => {
-  const Database = require('better-sqlite3');
-  const db = new Database(':memory:');
-  db.exec(`
-    CREATE TABLE IF NOT EXISTS send_logs (
-      id INTEGER PRIMARY KEY AUTOINCREMENT, type TEXT, provider TEXT,
-      status TEXT DEFAULT 'pending', recipient TEXT, subject TEXT, content TEXT,
-      error_msg TEXT, retry_count INTEGER DEFAULT 0, tenant_id TEXT DEFAULT 'default',
-      created_at DATETIME DEFAULT (datetime('now')),
-      updated_at DATETIME DEFAULT (datetime('now'))
-    );
-    CREATE TABLE IF NOT EXISTS templates (
-      id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE, type TEXT,
-      subject TEXT, content TEXT, html TEXT, variables TEXT DEFAULT '[]',
-      is_active INTEGER DEFAULT 1, tenant_id TEXT DEFAULT 'default',
-      created_at DATETIME DEFAULT (datetime('now')),
-      updated_at DATETIME DEFAULT (datetime('now'))
-    );
-    CREATE TABLE IF NOT EXISTS blocklist (
-      id INTEGER PRIMARY KEY AUTOINCREMENT, channel TEXT, address TEXT,
-      reason TEXT, is_active INTEGER DEFAULT 1, blocked_by TEXT,
-      tenant_id TEXT DEFAULT 'default', created_at DATETIME DEFAULT (datetime('now'))
-    );
-    CREATE TABLE IF NOT EXISTS api_keys (
-      id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, key_hash TEXT,
-      key_prefix TEXT, scopes TEXT DEFAULT 'all', rate_limit INTEGER DEFAULT 100,
-      expires_at DATETIME, is_active INTEGER DEFAULT 1,
-      tenant_id TEXT DEFAULT 'default', created_at DATETIME DEFAULT (datetime('now'))
-    );
-    CREATE TABLE IF NOT EXISTS api_key_usage (
-      id INTEGER PRIMARY KEY AUTOINCREMENT, key_id INTEGER, endpoint TEXT,
-      method TEXT, status_code INTEGER, response_ms INTEGER, tenant_id TEXT DEFAULT 'default',
-      created_at DATETIME DEFAULT (datetime('now'))
-    );
-    CREATE TABLE IF NOT EXISTS scheduled_jobs (
-      id INTEGER PRIMARY KEY AUTOINCREMENT, type TEXT, provider TEXT,
-      recipient TEXT, subject TEXT, content TEXT, html TEXT, variables TEXT DEFAULT '{}',
-      scheduled_at DATETIME, status TEXT DEFAULT 'pending',
-      tenant_id TEXT DEFAULT 'default', created_at DATETIME DEFAULT (datetime('now'))
-    );
-    CREATE TABLE IF NOT EXISTS webhook_logs (
-      id INTEGER PRIMARY KEY AUTOINCREMENT, source TEXT, event TEXT,
-      payload TEXT, status INTEGER, processed INTEGER DEFAULT 0,
-      created_at DATETIME DEFAULT (datetime('now'))
-    );
-    CREATE TABLE IF NOT EXISTS broadcast_campaigns (
-      id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, description TEXT,
-      type TEXT NOT NULL, provider TEXT, subject TEXT, content TEXT NOT NULL,
-      html TEXT, template_id INTEGER, variables TEXT DEFAULT '{}',
-      status TEXT DEFAULT 'draft', total_count INTEGER DEFAULT 0,
-      sent_count INTEGER DEFAULT 0, success_count INTEGER DEFAULT 0,
-      fail_count INTEGER DEFAULT 0, tenant_id TEXT DEFAULT 'default',
-      scheduled_at DATETIME, started_at DATETIME, finished_at DATETIME,
-      created_by TEXT,
-      created_at DATETIME DEFAULT (datetime('now')),
-      updated_at DATETIME DEFAULT (datetime('now'))
-    );
-    CREATE TABLE IF NOT EXISTS broadcast_recipients (
-      id INTEGER PRIMARY KEY AUTOINCREMENT, campaign_id INTEGER NOT NULL,
-      recipient TEXT NOT NULL, variables TEXT DEFAULT '{}',
-      status TEXT DEFAULT 'pending', log_id INTEGER,
-      error_msg TEXT, sent_at DATETIME
-    );
-    CREATE TABLE IF NOT EXISTS contacts (
-      id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id TEXT DEFAULT 'default',
-      name TEXT, email TEXT, phone TEXT,
-      tags TEXT DEFAULT '[]', variables TEXT DEFAULT '{}',
-      email_subscribed INTEGER DEFAULT 1, sms_subscribed INTEGER DEFAULT 1,
-      kakao_subscribed INTEGER DEFAULT 1, is_active INTEGER DEFAULT 1,
-      created_at DATETIME DEFAULT (datetime('now')),
-      updated_at DATETIME DEFAULT (datetime('now'))
-    );
-    CREATE TABLE IF NOT EXISTS contact_groups (
-      id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id TEXT DEFAULT 'default',
-      name TEXT NOT NULL, description TEXT, color TEXT DEFAULT '#6c63ff',
-      is_active INTEGER DEFAULT 1,
-      created_at DATETIME DEFAULT (datetime('now')),
-      updated_at DATETIME DEFAULT (datetime('now'))
-    );
-    CREATE TABLE IF NOT EXISTS contact_group_members (
-      group_id INTEGER NOT NULL, contact_id INTEGER NOT NULL,
-      added_at DATETIME DEFAULT (datetime('now')),
-      PRIMARY KEY (group_id, contact_id)
-    );
-    CREATE TABLE IF NOT EXISTS contact_events (
-      id INTEGER PRIMARY KEY AUTOINCREMENT, contact_id INTEGER,
-      tenant_id TEXT DEFAULT 'default', event TEXT NOT NULL,
-      channel TEXT, log_id INTEGER, detail TEXT,
-      created_at DATETIME DEFAULT (datetime('now'))
-    );
-    CREATE TABLE IF NOT EXISTS email_tracking (
-      id TEXT PRIMARY KEY, log_id INTEGER NOT NULL,
-      tenant_id TEXT DEFAULT 'default', type TEXT NOT NULL,
-      url TEXT, redirect_url TEXT, opened_at DATETIME, clicked_at DATETIME,
-      open_count INTEGER DEFAULT 0, click_count INTEGER DEFAULT 0,
-      user_agent TEXT, ip_address TEXT,
-      created_at DATETIME DEFAULT (datetime('now'))
-    );
-    CREATE TABLE IF NOT EXISTS ab_tests (
-      id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL,
-      description TEXT, tenant_id TEXT DEFAULT 'default',
-      type TEXT NOT NULL, winner_metric TEXT DEFAULT 'success_rate',
-      test_duration_min INTEGER DEFAULT 60, auto_send_winner INTEGER DEFAULT 1,
-      status TEXT DEFAULT 'draft', winner_variant_id INTEGER,
-      test_ratio REAL DEFAULT 1.0, tenant_id2 TEXT DEFAULT 'default',
-      created_at DATETIME DEFAULT (datetime('now')),
-      updated_at DATETIME DEFAULT (datetime('now'))
-    );
-    CREATE TABLE IF NOT EXISTS ab_variants (
-      id INTEGER PRIMARY KEY AUTOINCREMENT, test_id INTEGER NOT NULL,
-      name TEXT NOT NULL, subject TEXT, content TEXT NOT NULL, html TEXT,
-      provider TEXT, ratio REAL DEFAULT 0.5, campaign_id INTEGER,
-      sent_count INTEGER DEFAULT 0, open_count INTEGER DEFAULT 0,
-      click_count INTEGER DEFAULT 0, success_count INTEGER DEFAULT 0,
-      fail_count INTEGER DEFAULT 0,
-      created_at DATETIME DEFAULT (datetime('now'))
-    );
-    CREATE TABLE IF NOT EXISTS tenants (
-      id TEXT PRIMARY KEY, name TEXT NOT NULL, is_active INTEGER DEFAULT 1,
-      daily_limit_sms INTEGER DEFAULT 0, daily_limit_email INTEGER DEFAULT 0,
-      daily_limit_kakao INTEGER DEFAULT 0,
-      allowed_providers TEXT DEFAULT '["sens","smtp","sendgrid","ses"]',
-      allowed_channels TEXT DEFAULT '["SMS","EMAIL","KAKAO"]',
-      settings TEXT DEFAULT '{}',
-      created_at DATETIME DEFAULT (datetime('now')),
-      updated_at DATETIME DEFAULT (datetime('now'))
-    );
-    CREATE TABLE IF NOT EXISTS _tenant_migration (done INTEGER DEFAULT 1);
-    INSERT OR IGNORE INTO tenants (id,name) VALUES ('default','기본');
-  `);
-  return db;
-});
+// DB는 목을 쓰지 않는다. tests/helpers/setupEnv.js 가 임시 파일을 지정하고
+// 서버가 실제 스키마를 만든다.
 
-jest.mock('../src/services/smsService',   () => ({ sendSms:      jest.fn().mockResolvedValue({ messageId:'sms-001',success:true }) }));
+jest.mock('../src/services/smsService',   () => ({
+  sendSms:      jest.fn().mockResolvedValue({ messageId:'sms-001',success:true }),
+  sendSmsBulk:  jest.fn().mockResolvedValue({ requestId:'bulk-001',success:true }),
+  getSmsStatus: jest.fn().mockResolvedValue({ status:'COMPLETED' }),
+}));
 jest.mock('../src/services/emailService', () => ({ sendEmail:    jest.fn().mockResolvedValue({ messageId:'email-001',success:true }) }));
 jest.mock('../src/kakao/kakaoService',    () => ({ sendAlimtalk: jest.fn().mockResolvedValue({ messageId:'kakao-001',success:true }) }));
 jest.mock('../src/realtime/socketServer', () => ({
   initSocketServer:jest.fn(),emitSendLog:jest.fn(),emitStatsNow:jest.fn(),emitSendUpdate:jest.fn()
 }));
-jest.mock('../src/queue/queueConfig',     () => ({ isRedisAvailable:jest.fn().mockResolvedValue(false),closeAllQueues:jest.fn() }));
-jest.mock('../src/queue/queueService',    () => ({ addToQueue:jest.fn(async(_,fn)=>fn()) }));
-jest.mock('../src/scheduler/jobScheduler',() => ({ start:jest.fn(),stop:jest.fn() }));
 jest.mock('../src/reports/reportService', () => ({ startReportScheduler:jest.fn() }));
-jest.mock('../src/alerts/alertService',   () => ({ checkAndAlert:jest.fn() }));
+jest.mock('../src/alerts/alertService',   () => ({ recordFailure:jest.fn(),sendCriticalAlert:jest.fn() }));
 jest.mock('../src/metrics/metricsService',() => ({
   httpMetricsMiddleware:(req,_,next)=>next(),recordSend:jest.fn(),updateGauges:jest.fn()
 }));
-jest.mock('../src/blocklist/blocklistService',()=>({ isBlocked:jest.fn().mockReturnValue(false) }));
-jest.mock('../src/tenant/tenantService',()=>({
-  checkDailyLimit:jest.fn(),
-  tenantMiddleware:(req,_,next)=>{ req.tenantId=req.headers['x-tenant-id']||'default';next(); },
-  initTenantTables:jest.fn(),
-}));
-jest.mock('../src/tracking/trackingService',()=>({ injectTracking:jest.fn(h=>({ html:h })) }));
 
 const request = require('supertest');
 const app     = require('../src/index');
+const { sendSms } = require('../src/services/smsService');
 const AUTH    = { Authorization:`Bearer ${process.env.MASTER_API_KEY}` };
 
 // ── 헬스체크
@@ -185,6 +50,7 @@ describe('/api/sms/send', () => {
       .send({ to:'01099999999', content:'드라이런' });
     expect(r.status).toBe(200);
     expect(r.body.dryRun).toBe(true);
+    expect(sendSms).not.toHaveBeenCalledWith(expect.objectContaining({ to:'01099999999' }));
   });
   test('인증 없음 → 401', async () => {
     const r = await request(app).post('/api/sms/send').send({ to:'01012345678',content:'내용' });
@@ -386,38 +252,42 @@ describe('/api/broadcast', () => {
   });
 });
 
-// ── 연락처
+// ── 연락처 (address + channel 모델)
 describe('/api/contacts', () => {
   let cid, gid;
+  const address = `c${Date.now()}@test.com`;
   test('생성', async () => {
     const r = await request(app).post('/api/contacts').set(AUTH)
-      .send({ email:`c${Date.now()}@test.com`,name:'API 테스터',tags:['테스트'] });
+      .send({ address,channel:'EMAIL',name:'API 테스터',variables:{ dept:'기록' } });
     expect(r.status).toBe(201);
-    expect(r.body.data.tags).toContain('테스트');
+    expect(r.body.data.address).toBe(address);
+    expect(r.body.data.variables.dept).toBe('기록');
     cid = r.body.data.id;
+  });
+  test('같은 주소로 다시 저장하면 갱신된다 (upsert)', async () => {
+    const r = await request(app).post('/api/contacts').set(AUTH)
+      .send({ address,channel:'EMAIL',name:'수정완료' });
+    expect(r.status).toBe(201);
+    expect(r.body.data.id).toBe(cid);
+    expect(r.body.data.name).toBe('수정완료');
   });
   test('목록', async () => {
     const r = await request(app).get('/api/contacts').set(AUTH);
     expect(r.status).toBe(200);
-    expect(r.body.total).toBeGreaterThan(0);
+    expect(r.body.pagination.total).toBeGreaterThan(0);
   });
   test('단건', async () => {
     const r = await request(app).get(`/api/contacts/${cid}`).set(AUTH);
     expect(r.body.data.id).toBe(cid);
   });
-  test('수정', async () => {
-    const r = await request(app).patch(`/api/contacts/${cid}`).set(AUTH)
-      .send({ name:'수정완료',tags:['수정'] });
-    expect(r.body.data.name).toBe('수정완료');
-  });
   test('그룹 생성', async () => {
     const r = await request(app).post('/api/contacts/groups').set(AUTH)
-      .send({ name:`그룹${Date.now()}`,color:'#ff0000' });
+      .send({ name:`그룹${Date.now()}`,description:'테스트 그룹' });
     expect(r.status).toBe(201);
     gid = r.body.data.id;
   });
   test('그룹 목록', async () => {
-    const r = await request(app).get('/api/contacts/groups').set(AUTH);
+    const r = await request(app).get('/api/contacts/groups/list').set(AUTH);
     expect(r.body.data.some(g=>g.id===gid)).toBe(true);
   });
   test('그룹 멤버 추가', async () => {
@@ -425,38 +295,35 @@ describe('/api/contacts', () => {
       .send({ contactIds:[cid] });
     expect(r.status).toBe(200);
   });
-  test('그룹 멤버 조회', async () => {
-    const r = await request(app).get(`/api/contacts/groups/${gid}/members`).set(AUTH);
+  test('그룹 수신자 조회', async () => {
+    const r = await request(app).get(`/api/contacts/groups/${gid}/recipients`).set(AUTH);
     expect(r.body.data.length).toBe(1);
+    expect(r.body.data[0].recipient).toBe(address);
   });
   test('그룹 멤버 제거', async () => {
-    const r = await request(app).delete(`/api/contacts/groups/${gid}/members`).set(AUTH)
-      .send({ contactIds:[cid] });
+    const r = await request(app).delete(`/api/contacts/groups/${gid}/members/${cid}`).set(AUTH);
     expect(r.status).toBe(200);
+    const after = await request(app).get(`/api/contacts/groups/${gid}/recipients`).set(AUTH);
+    expect(after.body.data.length).toBe(0);
   });
-  test('구독 취소', async () => {
-    const c = await request(app).get(`/api/contacts/${cid}`).set(AUTH);
-    const r = await request(app).post('/api/contacts/unsubscribe').set(AUTH)
-      .send({ address:c.body.data.email,channel:'EMAIL' });
-    expect(r.status).toBe(200);
-  });
-  test('삭제', async () => {
+  test('삭제(비활성화)', async () => {
     const r = await request(app).delete(`/api/contacts/${cid}`).set(AUTH);
     expect(r.status).toBe(200);
+    const after = await request(app).get(`/api/contacts/${cid}`).set(AUTH);
+    expect(after.body.data.is_active).toBe(0);
   });
-  test('email/phone 없음 → 400', async () => {
+  test('address 없음 → 400', async () => {
     const r = await request(app).post('/api/contacts').set(AUTH).send({ name:'이름만' });
     expect(r.status).toBe(400);
   });
 });
 
-// ── A/B 테스트
+// ── A/B 테스트 (splitPct 합계 100)
 describe('/api/ab', () => {
   let tid;
+  const variants = (a,b) => [{ name:'A',splitPct:a,content:'A 내용' },{ name:'B',splitPct:b,content:'B 내용' }];
   test('생성', async () => {
-    const r = await request(app).post('/api/ab').set(AUTH)
-      .send({ name:'API AB',type:'SMS',testDurationMin:9999,
-        variants:[{ name:'A',ratio:0.5,content:'A 내용' },{ name:'B',ratio:0.5,content:'B 내용' }] });
+    const r = await request(app).post('/api/ab').set(AUTH).send({ name:'API AB',variants:variants(50,50) });
     expect(r.status).toBe(201);
     expect(r.body.data.variants.length).toBe(2);
     tid = r.body.data.id;
@@ -465,24 +332,30 @@ describe('/api/ab', () => {
     const r = await request(app).get('/api/ab').set(AUTH);
     expect(r.body.data.some(t=>t.id===tid)).toBe(true);
   });
-  test('단건', async () => {
+  test('단건 (변형 통계 포함)', async () => {
     const r = await request(app).get(`/api/ab/${tid}`).set(AUTH);
     expect(r.body.data.id).toBe(tid);
-  });
-  test('결과', async () => {
-    const r = await request(app).get(`/api/ab/${tid}/results`).set(AUTH);
-    expect(r.status).toBe(200);
     expect(r.body.data.variants.length).toBe(2);
+  });
+  test('수신자 분배', async () => {
+    const recipients = Array.from({length:10},(_,i)=>`u${i}@test.com`);
+    const r = await request(app).post(`/api/ab/${tid}/distribute`).set(AUTH).send({ recipients });
+    expect(r.status).toBe(200);
+    expect(r.body.data.reduce((n,v)=>n+v.count,0)).toBe(10);
+  });
+  test('상태 변경', async () => {
+    const r = await request(app).patch(`/api/ab/${tid}/status`).set(AUTH).send({ status:'running' });
+    expect(r.status).toBe(200);
+    const bad = await request(app).patch(`/api/ab/${tid}/status`).set(AUTH).send({ status:'없는상태' });
+    expect(bad.status).toBe(400);
   });
   test('variants < 2 → 400', async () => {
     const r = await request(app).post('/api/ab').set(AUTH)
-      .send({ name:'1개',type:'SMS',variants:[{ name:'A',ratio:1.0,content:'A' }] });
+      .send({ name:'1개',variants:[{ name:'A',splitPct:100,content:'A' }] });
     expect(r.status).toBe(400);
   });
-  test('ratio != 1.0 → 400', async () => {
-    const r = await request(app).post('/api/ab').set(AUTH)
-      .send({ name:'비율오류',type:'SMS',
-        variants:[{ name:'A',ratio:0.3,content:'A' },{ name:'B',ratio:0.3,content:'B' }] });
+  test('splitPct 합계 != 100 → 400', async () => {
+    const r = await request(app).post('/api/ab').set(AUTH).send({ name:'비율오류',variants:variants(30,30) });
     expect(r.status).toBe(400);
   });
 });
@@ -493,9 +366,10 @@ describe('/api/schedule', () => {
   const futureTime = new Date(Date.now()+86400000).toISOString();
   test('예약 생성', async () => {
     const r = await request(app).post('/api/schedule').set(AUTH)
-      .send({ type:'SMS',to:'01012345678',content:'예약문자',scheduledAt:futureTime });
+      .send({ type:'SMS',recipient:'01012345678',content:'예약문자',scheduledAt:futureTime });
     expect(r.status).toBe(201);
-    jid = r.body.data.id;
+    jid = r.body.data.jobId;
+    expect(jid).toBeGreaterThan(0);
   });
   test('목록', async () => {
     const r = await request(app).get('/api/schedule').set(AUTH);
@@ -505,6 +379,8 @@ describe('/api/schedule', () => {
   test('취소', async () => {
     const r = await request(app).delete(`/api/schedule/${jid}`).set(AUTH);
     expect(r.status).toBe(200);
+    const again = await request(app).delete(`/api/schedule/${jid}`).set(AUTH);
+    expect(again.status).toBe(404);   // 이미 취소된 잡
   });
 });
 

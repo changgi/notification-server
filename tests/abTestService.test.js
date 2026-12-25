@@ -1,285 +1,181 @@
 // tests/abTestService.test.js
-process.env.NODE_ENV = 'test';
+// A/B 테스트 서비스 단위 테스트. 실제 스키마(임시 DB 파일)를 쓴다.
+const { initBaseSchema } = require('./helpers/schema');
+const svc = require('../src/ab/abTestService');
 
-jest.mock('../src/db/database', () => {
-  const Database = require('better-sqlite3');
-  const db = new Database(':memory:');
-  db.exec(`
-    CREATE TABLE IF NOT EXISTS ab_tests (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      name TEXT NOT NULL, description TEXT, tenant_id TEXT DEFAULT 'default',
-      type TEXT NOT NULL, winner_metric TEXT DEFAULT 'success_rate',
-      test_duration_min INTEGER DEFAULT 60, auto_send_winner INTEGER DEFAULT 1,
-      status TEXT DEFAULT 'draft', winner_variant_id INTEGER,
-      test_ratio REAL DEFAULT 1.0, tenant_id2 TEXT DEFAULT 'default',
-      created_at DATETIME DEFAULT (datetime('now')),
-      updated_at DATETIME DEFAULT (datetime('now'))
-    );
-    CREATE TABLE IF NOT EXISTS ab_variants (
-      id INTEGER PRIMARY KEY AUTOINCREMENT, test_id INTEGER NOT NULL,
-      name TEXT NOT NULL, subject TEXT, content TEXT NOT NULL, html TEXT,
-      provider TEXT, ratio REAL DEFAULT 0.5, campaign_id INTEGER,
-      sent_count INTEGER DEFAULT 0, open_count INTEGER DEFAULT 0,
-      click_count INTEGER DEFAULT 0, success_count INTEGER DEFAULT 0,
-      fail_count INTEGER DEFAULT 0,
-      created_at DATETIME DEFAULT (datetime('now'))
-    );
-    CREATE TABLE IF NOT EXISTS broadcast_campaigns (
-      id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, description TEXT,
-      type TEXT NOT NULL, provider TEXT, subject TEXT, content TEXT NOT NULL,
-      html TEXT, template_id INTEGER, variables TEXT DEFAULT '{}',
-      status TEXT DEFAULT 'draft', total_count INTEGER DEFAULT 0,
-      sent_count INTEGER DEFAULT 0, success_count INTEGER DEFAULT 0,
-      fail_count INTEGER DEFAULT 0, tenant_id TEXT DEFAULT 'default',
-      scheduled_at DATETIME, started_at DATETIME, finished_at DATETIME,
-      created_by TEXT, created_at DATETIME DEFAULT (datetime('now')),
-      updated_at DATETIME DEFAULT (datetime('now'))
-    );
-    CREATE TABLE IF NOT EXISTS broadcast_recipients (
-      id INTEGER PRIMARY KEY AUTOINCREMENT, campaign_id INTEGER NOT NULL,
-      recipient TEXT NOT NULL, variables TEXT DEFAULT '{}',
-      status TEXT DEFAULT 'pending', log_id INTEGER, error_msg TEXT, sent_at DATETIME
-    );
-    CREATE TABLE IF NOT EXISTS send_logs (
-      id INTEGER PRIMARY KEY AUTOINCREMENT, type TEXT, provider TEXT,
-      status TEXT DEFAULT 'pending', recipient TEXT, subject TEXT, content TEXT,
-      error_msg TEXT, retry_count INTEGER DEFAULT 0, tenant_id TEXT DEFAULT 'default',
-      created_at DATETIME DEFAULT (datetime('now')),
-      updated_at DATETIME DEFAULT (datetime('now'))
-    );
-    CREATE TABLE IF NOT EXISTS templates (
-      id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, type TEXT, subject TEXT,
-      content TEXT, html TEXT, variables TEXT, is_active INTEGER DEFAULT 1,
-      tenant_id TEXT DEFAULT 'default',
-      created_at DATETIME DEFAULT (datetime('now')),
-      updated_at DATETIME DEFAULT (datetime('now'))
-    );
-    CREATE TABLE IF NOT EXISTS blocklist (
-      id INTEGER PRIMARY KEY AUTOINCREMENT, channel TEXT, address TEXT,
-      reason TEXT, is_active INTEGER DEFAULT 1, blocked_by TEXT,
-      tenant_id TEXT DEFAULT 'default', created_at DATETIME DEFAULT (datetime('now'))
-    );
-    CREATE TABLE IF NOT EXISTS scheduled_jobs (
-      id INTEGER PRIMARY KEY AUTOINCREMENT, status TEXT DEFAULT 'pending',
-      tenant_id TEXT DEFAULT 'default', created_at DATETIME DEFAULT (datetime('now'))
-    );
-    CREATE TABLE IF NOT EXISTS tenants (
-      id TEXT PRIMARY KEY, name TEXT NOT NULL, description TEXT, is_active INTEGER DEFAULT 1,
-      daily_limit_sms INTEGER DEFAULT 0, daily_limit_email INTEGER DEFAULT 0,
-      daily_limit_kakao INTEGER DEFAULT 0,
-      allowed_providers TEXT DEFAULT '["sens"]', allowed_channels TEXT DEFAULT '["SMS"]',
-      settings TEXT DEFAULT '{}', created_at DATETIME DEFAULT (datetime('now')),
-      updated_at DATETIME DEFAULT (datetime('now'))
-    );
-    CREATE TABLE IF NOT EXISTS _tenant_migration (done INTEGER DEFAULT 1);
-    INSERT OR IGNORE INTO tenants (id, name) VALUES ('default', '기본');
-  `);
-  return db;
-});
+beforeAll(() => { initBaseSchema(); svc.initAbTables(); });
 
-// 브로드캐스트 서비스 모킹 (실제 발송 방지)
-jest.mock('../src/broadcast/broadcastService', () => ({
-  createCampaign: jest.fn(({ name, type, content, tenantId }) => ({
-    id: Math.floor(Math.random() * 10000) + 100,
-    name, type, content, status: 'draft', total_count: 0,
-  })),
-  addRecipients: jest.fn(),
-  executeCampaign: jest.fn().mockResolvedValue({ totalSent: 5, totalSuccess: 5, totalFail: 0 }),
-}));
+const two = (a = 50, b = 50) => [
+  { name: 'A', subject: '안내', content: '본문A', splitPct: a },
+  { name: 'B', subject: '[중요] 안내', content: '본문B', splitPct: b },
+];
 
-const {
-  initAbTestTables, createAbTest, getAbTest, listAbTests,
-  startAbTest, getAbTestResults, splitRecipients,
-} = require('../src/ab/abTestService');
+describe('createTest', () => {
+  test('2개 변형으로 생성하면 draft 상태다', () => {
+    const t = svc.createTest({ name: '제목 테스트', winnerMetric: 'click', variants: two() });
+    expect(t.id).toBeGreaterThan(0);
+    expect(t.status).toBe('draft');
+    expect(t.winner_metric).toBe('click');
+    expect(t.variants.map(v => v.split_pct)).toEqual([50, 50]);
+  });
 
-beforeAll(() => { try { initAbTestTables(); } catch {} });
-
-// ── createAbTest ──────────────────────────────
-describe('createAbTest', () => {
-  test('정상 생성 (2개 변형)', () => {
-    const test = createAbTest({
-      name: '이메일 제목 테스트',
-      type: 'EMAIL',
-      winnerMetric: 'open_rate',
-      testDurationMin: 30,
+  test('3개 변형 (34/33/33)', () => {
+    const t = svc.createTest({
+      name: '3분할',
       variants: [
-        { name: 'A', ratio: 0.5, subject: '안내', content: '본문A' },
-        { name: 'B', ratio: 0.5, subject: '[중요] 안내', content: '본문B' },
+        { name: 'A', content: 'a', splitPct: 34 },
+        { name: 'B', content: 'b', splitPct: 33 },
+        { name: 'C', content: 'c', splitPct: 33 },
       ],
     });
-    expect(test.id).toBeGreaterThan(0);
-    expect(test.variants.length).toBe(2);
-    expect(test.status).toBe('draft');
-    expect(test.winner_metric).toBe('open_rate');
+    expect(t.variants.length).toBe(3);
   });
 
-  test('3개 변형 생성', () => {
-    const test = createAbTest({
-      name: '3분할 테스트',
-      type: 'SMS',
-      variants: [
-        { name: 'A', ratio: 0.34, content: 'SMS A' },
-        { name: 'B', ratio: 0.33, content: 'SMS B' },
-        { name: 'C', ratio: 0.33, content: 'SMS C' },
-      ],
-    });
-    expect(test.variants.length).toBe(3);
+  test('name 없으면 에러', () => {
+    expect(() => svc.createTest({ variants: two() })).toThrow('name 필수');
   });
 
-  test('변형 1개 → 에러', () => {
-    expect(() => createAbTest({
-      name: '1개짜리', type: 'SMS',
-      variants: [{ name: 'A', ratio: 1.0, content: 'A만' }],
-    })).toThrow('최소 2개');
+  test('변형이 1개면 에러', () => {
+    expect(() => svc.createTest({ name: 'x', variants: [{ name: 'A', content: 'a', splitPct: 100 }] }))
+      .toThrow('최소 2개');
   });
 
-  test('변형 5개 → 에러', () => {
-    expect(() => createAbTest({
-      name: '5개짜리', type: 'SMS',
-      variants: Array.from({length:5}, (_,i) => ({ name: String.fromCharCode(65+i), ratio: 0.2, content: `내용${i}` })),
-    })).toThrow('최대 4개');
-  });
-
-  test('ratio 합계 != 1.0 → 에러', () => {
-    expect(() => createAbTest({
-      name: '비율오류', type: 'SMS',
-      variants: [
-        { name: 'A', ratio: 0.3, content: 'A' },
-        { name: 'B', ratio: 0.3, content: 'B' },
-      ],
-    })).toThrow('ratio 합계');
-  });
-
-  test('content 없는 변형 → 에러', () => {
-    expect(() => createAbTest({
-      name: '내용없음', type: 'SMS',
-      variants: [
-        { name: 'A', ratio: 0.5, content: 'A' },
-        { name: 'B', ratio: 0.5 },
-      ],
-    })).toThrow('content 필수');
+  test('비율 합계가 100이 아니면 에러', () => {
+    expect(() => svc.createTest({ name: 'x', variants: two(30, 30) })).toThrow('100%');
   });
 });
 
-// ── getAbTest / listAbTests ───────────────────
-describe('getAbTest & listAbTests', () => {
-  test('getAbTest - 존재하는 ID', () => {
-    const created = createAbTest({
-      name: '조회테스트', type: 'SMS',
-      variants: [{ name:'A',ratio:0.5,content:'A' }, { name:'B',ratio:0.5,content:'B' }],
-    });
-    const fetched = getAbTest(created.id);
-    expect(fetched.name).toBe('조회테스트');
-    expect(fetched.variants.length).toBe(2);
+describe('getTest / listTests', () => {
+  test('getTest 는 변형과 비율 통계를 함께 돌려준다', () => {
+    const created = svc.createTest({ name: '조회', variants: two() });
+    const t = svc.getTest(created.id);
+    expect(t.name).toBe('조회');
+    expect(t.variants[0]).toHaveProperty('openRate', 0);
+    expect(t.variants[0]).toHaveProperty('clickRate', 0);
   });
 
-  test('getAbTest - 존재하지 않는 ID → null', () => {
-    expect(getAbTest(999999)).toBeNull();
+  test('없는 ID 는 null', () => {
+    expect(svc.getTest(999999)).toBeNull();
   });
 
-  test('listAbTests - 전체', () => {
-    const list = listAbTests();
-    expect(Array.isArray(list)).toBe(true);
-    expect(list.length).toBeGreaterThan(0);
+  test('listTests 는 페이지 정보를 포함한다', () => {
+    const r = svc.listTests({ limit: 2 });
+    expect(r.data.length).toBeLessThanOrEqual(2);
+    expect(r.pagination.total).toBeGreaterThanOrEqual(3);
   });
 
-  test('listAbTests - 상태 필터', () => {
-    const list = listAbTests({ status: 'draft' });
-    expect(list.every(t => t.status === 'draft')).toBe(true);
-  });
-});
-
-// ── splitRecipients ───────────────────────────
-describe('splitRecipients', () => {
-  const recipients = Array.from({ length: 100 }, (_, i) => ({
-    recipient: `r${i}@test.com`,
-    variables: { name: `수신자${i}` },
-  }));
-
-  test('50:50 분배', () => {
-    const variants = [{ id: 1, ratio: 0.5 }, { id: 2, ratio: 0.5 }];
-    const result   = splitRecipients(recipients, variants);
-    expect(result.get(1).length).toBe(50);
-    expect(result.get(2).length).toBe(50);
-    expect(result.get(1).length + result.get(2).length).toBe(100);
+  test('상태 필터', () => {
+    const t = svc.createTest({ name: '실행중', variants: two() });
+    svc.updateTestStatus(t.id, 'running');
+    const running = svc.listTests({ status: 'running' }).data;
+    expect(running.length).toBeGreaterThan(0);
+    expect(running.every(x => x.status === 'running')).toBe(true);
   });
 
-  test('30:70 분배', () => {
-    const variants = [{ id: 1, ratio: 0.3 }, { id: 2, ratio: 0.7 }];
-    const result   = splitRecipients(recipients, variants);
-    expect(result.get(1).length).toBe(30);
-    expect(result.get(2).length).toBe(70);
-  });
-
-  test('3분할 분배 - 합계 = 전체', () => {
-    const variants = [{ id: 1, ratio: 0.34 }, { id: 2, ratio: 0.33 }, { id: 3, ratio: 0.33 }];
-    const result   = splitRecipients(recipients, variants);
-    const total    = [...result.values()].reduce((s, arr) => s + arr.length, 0);
-    expect(total).toBe(100);
-  });
-
-  test('셔플 - 매번 다른 순서', () => {
-    const variants = [{ id: 1, ratio: 0.5 }, { id: 2, ratio: 0.5 }];
-    const r1 = splitRecipients(recipients, variants).get(1).map(r => r.recipient);
-    const r2 = splitRecipients(recipients, variants).get(1).map(r => r.recipient);
-    // 셔플로 인해 동일할 확률은 매우 낮음
-    const same = r1.every((r, i) => r === r2[i]);
-    expect(same).toBe(false); // 거의 항상 통과
+  test('테넌트가 다르면 보이지 않는다', () => {
+    svc.createTest({ tenantId: 'other', name: '다른 테넌트', variants: two() });
+    expect(svc.listTests({ tenantId: 'default' }).data.some(x => x.name === '다른 테넌트')).toBe(false);
+    expect(svc.listTests({ tenantId: 'other' }).data.length).toBe(1);
   });
 });
 
-// ── startAbTest ───────────────────────────────
-describe('startAbTest', () => {
-  test('정상 시작 → 상태 running', async () => {
-    const test = createAbTest({
-      name: '시작테스트', type: 'EMAIL', testDurationMin: 9999,
-      variants: [
-        { name:'A', ratio:0.5, subject:'제목A', content:'내용A' },
-        { name:'B', ratio:0.5, subject:'제목B', content:'내용B' },
-      ],
-    });
-    const recipients = Array.from({length:10}, (_,i) => ({
-      recipient: `start${i}@test.com`, variables: {},
-    }));
-    await startAbTest(test.id, recipients);
-    const updated = getAbTest(test.id);
-    expect(updated.status).toBe('running');
-  });
-
-  test('수신자 없으면 에러', async () => {
-    const test = createAbTest({
-      name: '빈수신자', type: 'SMS', testDurationMin: 9999,
-      variants: [{ name:'A',ratio:0.5,content:'A' }, { name:'B',ratio:0.5,content:'B' }],
-    });
-    await expect(startAbTest(test.id, [])).rejects.toThrow('수신자 없음');
-  });
-
-  test('draft 아닌 상태에서 시작 → 에러', async () => {
-    const test = createAbTest({
-      name: '상태오류', type: 'SMS', testDurationMin: 9999,
-      variants: [{ name:'A',ratio:0.5,content:'A' }, { name:'B',ratio:0.5,content:'B' }],
-    });
-    const recipients = [{ recipient: '01011111111', variables: {} }];
-    await startAbTest(test.id, recipients);
-    await expect(startAbTest(test.id, recipients)).rejects.toThrow('실행 불가 상태');
+describe('updateTestStatus', () => {
+  test('running 이면 시작 시각, done 이면 종료 시각이 기록된다', () => {
+    const t = svc.createTest({ name: '상태', variants: two() });
+    svc.updateTestStatus(t.id, 'running');
+    expect(svc.getTest(t.id).started_at).not.toBeNull();
+    svc.updateTestStatus(t.id, 'done');
+    const done = svc.getTest(t.id);
+    expect(done.status).toBe('done');
+    expect(done.ended_at).not.toBeNull();
   });
 });
 
-// ── getAbTestResults ──────────────────────────
-describe('getAbTestResults', () => {
-  test('결과 구조 검증', async () => {
-    const test = createAbTest({
-      name: '결과테스트', type: 'SMS', testDurationMin: 9999,
-      variants: [{ name:'A',ratio:0.5,content:'A' }, { name:'B',ratio:0.5,content:'B' }],
-    });
-    await startAbTest(test.id, [{ recipient:'r@t.com', variables:{} }]);
-    const results = getAbTestResults(test.id);
-    expect(results.variants.length).toBe(2);
-    expect(results.variants[0]).toHaveProperty('successRate');
-    expect(results.variants[0]).toHaveProperty('isWinner');
+describe('distributeRecipients', () => {
+  const recipients = Array.from({ length: 100 }, (_, i) => `r${i}@test.com`);
+  const variants = (pcts) => pcts.map((p, i) => ({ id: i + 1, name: String.fromCharCode(65 + i), split_pct: p }));
+
+  test('50:50', () => {
+    const r = svc.distributeRecipients(recipients, variants([50, 50]), 'sequential');
+    expect(r.map(v => v.recipients.length)).toEqual([50, 50]);
   });
 
-  test('존재하지 않는 ID → null', () => {
-    expect(getAbTestResults(999999)).toBeNull();
+  test('70:30', () => {
+    const r = svc.distributeRecipients(recipients, variants([70, 30]), 'sequential');
+    expect(r.map(v => v.recipients.length)).toEqual([70, 30]);
+  });
+
+  test('나누어떨어지지 않아도 빠지거나 겹치는 수신자가 없다', () => {
+    const odd = recipients.slice(0, 7);
+    const r = svc.distributeRecipients(odd, variants([34, 33, 33]), 'random');
+    const all = r.flatMap(v => v.recipients);
+    expect(all.length).toBe(7);
+    expect(new Set(all).size).toBe(7);
+  });
+
+  test('sequential 은 순서를 유지하고 원본 배열을 바꾸지 않는다', () => {
+    const copy = [...recipients];
+    const r = svc.distributeRecipients(recipients, variants([50, 50]), 'sequential');
+    expect(r[0].recipients[0]).toBe('r0@test.com');
+    svc.distributeRecipients(recipients, variants([50, 50]), 'random');
+    expect(recipients).toEqual(copy);
+  });
+});
+
+describe('통계 기록과 승자 판정', () => {
+  test('발송 기록이 없으면 승자가 없다', () => {
+    const t = svc.createTest({ name: '데이터 없음', variants: two() });
+    expect(svc.determineWinner(t.id)).toBeNull();
+  });
+
+  test('오픈율이 높은 변형이 승자 (winnerMetric=open)', () => {
+    const t = svc.createTest({ name: '오픈', winnerMetric: 'open', variants: two() });
+    const [a, b] = t.variants;
+    svc.recordVariantSend(a.id, 10);
+    svc.recordVariantSend(b.id, 10);
+    for (let i = 0; i < 2; i++) svc.recordVariantEvent(a.id, 'open');
+    for (let i = 0; i < 6; i++) svc.recordVariantEvent(b.id, 'open');
+    const after = svc.getTest(t.id);
+    expect(after.variants.map(v => v.openRate)).toEqual([20, 60]);
+    expect(svc.determineWinner(t.id).name).toBe('B');
+  });
+
+  test('클릭률 기준 (winnerMetric=click)', () => {
+    const t = svc.createTest({ name: '클릭', winnerMetric: 'click', variants: two() });
+    const [a, b] = t.variants;
+    svc.recordVariantSend(a.id, 10);
+    svc.recordVariantSend(b.id, 10);
+    for (let i = 0; i < 5; i++) svc.recordVariantEvent(a.id, 'click');
+    svc.recordVariantEvent(b.id, 'click');
+    expect(svc.determineWinner(t.id).name).toBe('A');
+  });
+
+  test('알 수 없는 이벤트 종류는 무시한다', () => {
+    const t = svc.createTest({ name: '무시', variants: two() });
+    expect(() => svc.recordVariantEvent(t.variants[0].id, 'unknown')).not.toThrow();
+  });
+});
+
+describe('startAbTest / deleteTest', () => {
+  test('startAbTest 는 수신자를 분배해 발송 수를 기록하고 done 으로 끝낸다', async () => {
+    const t = svc.createTest({ name: '시작', variants: two() });
+    const done = await svc.startAbTest(t.id, Array.from({ length: 10 }, (_, i) => `s${i}@test.com`));
+    expect(done.status).toBe('done');
+    expect(done.variants.reduce((n, v) => n + v.sent_count, 0)).toBe(10);
+  });
+
+  test('없는 테스트를 시작하면 에러', async () => {
+    await expect(svc.startAbTest(999999, ['a@test.com'])).rejects.toThrow('테스트 없음');
+  });
+
+  test('삭제하면 변형도 함께 지워진다', () => {
+    const t = svc.createTest({ name: '삭제', variants: two() });
+    svc.deleteTest(t.id);
+    expect(svc.getTest(t.id)).toBeNull();
+    const Database = require('better-sqlite3');
+    const db = new Database(process.env.DB_PATH);
+    const left = db.prepare('SELECT COUNT(*) AS n FROM ab_variants WHERE test_id=?').get(t.id).n;
+    db.close();
+    expect(left).toBe(0);
   });
 });

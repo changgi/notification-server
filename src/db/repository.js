@@ -1,5 +1,12 @@
 // src/db/repository.js
 const db = require('./database');
+const { currentTenantId, tenantScope } = require('../tenant/tenantContext');
+
+// 조회 조건에 테넌트 범위를 더한다. 범위가 '전체'(null)면 조건을 붙이지 않는다.
+function scoped(conditions, params) {
+  const t = tenantScope();
+  if (t !== null) { conditions.push('tenant_id = @tenantId'); params.tenantId = t; }
+}
 
 // ─────────────────────────────────────────────
 // 발송 이력 (send_logs)
@@ -10,8 +17,8 @@ const logRepo = {
    */
   create({ type, provider, recipient, subject, content, templateId, meta }) {
     const stmt = db.prepare(`
-      INSERT INTO send_logs (type, provider, status, recipient, subject, content, template_id, meta)
-      VALUES (@type, @provider, 'pending', @recipient, @subject, @content, @templateId, @meta)
+      INSERT INTO send_logs (type, provider, status, recipient, subject, content, template_id, meta, tenant_id)
+      VALUES (@type, @provider, 'pending', @recipient, @subject, @content, @templateId, @meta, @tenantId)
     `);
     const result = stmt.run({
       type,
@@ -21,6 +28,7 @@ const logRepo = {
       content: content || null,
       templateId: templateId || null,
       meta: meta ? JSON.stringify(meta) : null,
+      tenantId: currentTenantId(),
     });
     return result.lastInsertRowid;
   },
@@ -45,7 +53,10 @@ const logRepo = {
    * 단건 조회
    */
   findById(id) {
-    const row = db.prepare('SELECT * FROM send_logs WHERE id = ?').get(id);
+    const conditions = ['id = @id'];
+    const params = { id };
+    scoped(conditions, params);
+    const row = db.prepare(`SELECT * FROM send_logs WHERE ${conditions.join(' AND ')}`).get(params);
     if (row?.meta) row.meta = JSON.parse(row.meta);
     return row;
   },
@@ -62,6 +73,7 @@ const logRepo = {
     if (provider) { conditions.push('provider = @provider'); params.provider = provider; }
     if (from)     { conditions.push('created_at >= @from');  params.from = from; }
     if (to)       { conditions.push('created_at <= @to');    params.to = to; }
+    scoped(conditions, params);
 
     const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
     const offset = (page - 1) * limit;
@@ -90,6 +102,7 @@ const logRepo = {
     const params = {};
     if (from) { conditions.push('created_at >= @from'); params.from = from; }
     if (to)   { conditions.push('created_at <= @to');   params.to = to; }
+    scoped(conditions, params);
     const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
 
     return db.prepare(`
@@ -110,8 +123,8 @@ const logRepo = {
 const templateRepo = {
   create({ name, type, subject, content, html, variables, description }) {
     const stmt = db.prepare(`
-      INSERT INTO templates (name, type, subject, content, html, variables, description)
-      VALUES (@name, @type, @subject, @content, @html, @variables, @description)
+      INSERT INTO templates (name, type, subject, content, html, variables, description, tenant_id)
+      VALUES (@name, @type, @subject, @content, @html, @variables, @description, @tenantId)
     `);
     const result = stmt.run({
       name, type,
@@ -120,6 +133,7 @@ const templateRepo = {
       html: html || null,
       variables: variables ? JSON.stringify(variables) : null,
       description: description || null,
+      tenantId: currentTenantId(),
     });
     return result.lastInsertRowid;
   },
@@ -132,32 +146,46 @@ const templateRepo = {
       .concat(["updated_at = datetime('now','localtime')"])
       .join(', ');
 
-    if (fields.variables && Array.isArray(fields.variables)) {
-      fields.variables = JSON.stringify(fields.variables);
-    }
+    const values = { ...fields };
+    if (Array.isArray(values.variables)) values.variables = JSON.stringify(values.variables);
 
-    db.prepare(`UPDATE templates SET ${sets} WHERE id = @id`).run({ ...fields, id });
+    const conditions = ['id = @id'];
+    const params = { ...values, id };
+    scoped(conditions, params);
+    db.prepare(`UPDATE templates SET ${sets} WHERE ${conditions.join(' AND ')}`).run(params);
   },
 
   delete(id) {
-    db.prepare('UPDATE templates SET is_active = 0 WHERE id = ?').run(id);
+    const conditions = ['id = @id'];
+    const params = { id };
+    scoped(conditions, params);
+    db.prepare(`UPDATE templates SET is_active = 0 WHERE ${conditions.join(' AND ')}`).run(params);
   },
 
   findById(id) {
-    const row = db.prepare('SELECT * FROM templates WHERE id = ? AND is_active = 1').get(id);
+    const conditions = ['id = @id', 'is_active = 1'];
+    const params = { id };
+    scoped(conditions, params);
+    const row = db.prepare(`SELECT * FROM templates WHERE ${conditions.join(' AND ')}`).get(params);
     if (row?.variables) row.variables = JSON.parse(row.variables);
     return row;
   },
 
   findByName(name) {
-    const row = db.prepare('SELECT * FROM templates WHERE name = ? AND is_active = 1').get(name);
+    const conditions = ['name = @name', 'is_active = 1'];
+    const params = { name };
+    scoped(conditions, params);
+    const row = db.prepare(`SELECT * FROM templates WHERE ${conditions.join(' AND ')}`).get(params);
     if (row?.variables) row.variables = JSON.parse(row.variables);
     return row;
   },
 
   findAll({ type, page = 1, limit = 20 } = {}) {
-    const where = type ? 'WHERE (type = @type OR type = "BOTH") AND is_active = 1' : 'WHERE is_active = 1';
-    const params = type ? { type } : {};
+    const conditions = ['is_active = 1'];
+    const params = {};
+    if (type) { conditions.push("(type = @type OR type = 'BOTH')"); params.type = type; }
+    scoped(conditions, params);
+    const where = `WHERE ${conditions.join(' AND ')}`;
     const offset = (page - 1) * limit;
 
     const rows = db.prepare(`

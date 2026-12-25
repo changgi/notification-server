@@ -7,6 +7,7 @@ const path     = require('path');
 const logger   = require('../utils/logger');
 
 const DB_PATH = require('../db/dbPath');
+const { insertTemplate } = require('../templates/templateStore');
 const getDb   = () => new Database(DB_PATH);
 
 // ── 테이블 초기화 ──────────────────────────────────────────────────
@@ -163,10 +164,7 @@ function install(listingId, tenantId = 'default', options = {}) {
 
   // templates 테이블에 복사
   const name = options.name || `${l.name} (설치됨)`;
-  const tplId = db.prepare(`
-    INSERT INTO templates(tenant_id,name,channel,subject,body)
-    VALUES(?,?,?,?,?)
-  `).run(tenantId, name, l.channel, l.subject || null, l.body).lastInsertRowid;
+  const tplId = insertTemplate(db, { tenantId, name, channel: l.channel, subject: l.subject, body: l.body });
 
   // 설치 기록
   db.prepare(`

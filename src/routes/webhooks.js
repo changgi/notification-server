@@ -1,6 +1,7 @@
 // src/routes/webhooks.js
 const express = require('express');
 const router = express.Router();
+const { requireApiKey } = require('../auth/apiKeyAuth');
 const crypto = require('crypto');
 const { webhookRepo, logRepo } = require('../db/repository');
 const logger = require('../utils/logger');
@@ -199,7 +200,7 @@ router.post('/ses', express.json({ type: ['application/json', 'text/plain'] }), 
 // Webhook 수신 이력 조회
 // GET /api/webhooks?source=sens&processed=0
 // ─────────────────────────────────────────────
-router.get('/', (req, res) => {
+router.get('/', requireApiKey('admin'), (req, res) => {   // 수신(POST)은 공개, 이력 조회는 인증 필요
   const { source, processed, page, limit } = req.query;
   const result = webhookRepo.findAll({
     source,

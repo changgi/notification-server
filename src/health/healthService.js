@@ -127,7 +127,7 @@ function getEnvSummary() {
       email: process.env.SENDGRID_API_KEY ? 'SendGrid'
            : process.env.SMTP_HOST ? 'SMTP'
            : process.env.AWS_ACCESS_KEY_ID ? 'SES' : 'none',
-      kakao: !!process.env.ALIGO_API_KEY ? 'Aligo' : 'none',
+      kakao: process.env.KAKAO_API_KEY ? 'Aligo' : 'none',
     },
     features: {
       redis   : !!process.env.REDIS_URL,

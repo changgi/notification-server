@@ -68,17 +68,15 @@ function initSocketServer(httpServer) {
   });
 
   // ── 인증 미들웨어 (API Key 검증) ──
+  // 이 채널은 전체 테넌트의 발송 현황(수신자 주소 포함)을 보여 주므로
+  // 운영자 키(마스터 키 또는 default 테넌트의 admin 키)만 접속할 수 있다.
   io.use((socket, next) => {
     const apiKey = socket.handshake.auth?.apiKey || socket.handshake.query?.apiKey;
-
-    // 개발 모드에서는 key 없어도 허용
-    if (process.env.NODE_ENV === 'development' && !apiKey) return next();
-
-    const MASTER = process.env.MASTER_API_KEY;
-    if (!apiKey || (apiKey !== MASTER && !verifyApiKey(apiKey))) {
-      return next(new Error('WebSocket 인증 실패: 유효하지 않은 API Key'));
+    const who = require('../auth/apiKeyAuth').authenticateKey(apiKey);
+    const isAdmin = who && (who.scopes.includes('all') || who.scopes.includes('admin'));
+    if (!who || !who.isOperator || !isAdmin) {
+      return next(new Error('WebSocket 인증 실패: 운영자 API Key 가 필요합니다'));
     }
-    socket.apiKey = apiKey;
     next();
   });
 
@@ -170,17 +168,6 @@ function emitStatsNow() {
 }
 
 // API Key 검증 헬퍼 (apiKeyAuth 순환 의존 방지)
-function verifyApiKey(rawKey) {
-  try {
-    const crypto = require('crypto');
-    const hash   = crypto.createHash('sha256').update(rawKey).digest('hex');
-    const row    = db.prepare(`
-      SELECT id FROM api_keys WHERE key_hash = ? AND is_active = 1
-        AND (expires_at IS NULL OR expires_at > datetime('now','localtime'))
-    `).get(hash);
-    return !!row;
-  } catch { return false; }
-}
 
 function getIo() { return io; }
 

@@ -4,6 +4,16 @@ const router = express.Router();
 const Joi = require('joi');
 const { templateRepo } = require('../db/repository');
 const { renderTemplate } = require('../templates/templateEngine');
+const { channelToType } = require('../templates/templateStore');
+
+// 요청 본문의 별칭을 정식 필드로 바꾼다: channel → type, body → content.
+// (다른 API 들은 channel/body 라는 이름을 쓰므로 여기서도 받아 준다. 정식 이름이 있으면 그쪽이 우선.)
+function normalizeBody(input = {}) {
+  const { channel, body, ...rest } = input;
+  if (rest.type === undefined && channel !== undefined) rest.type = channelToType(channel);
+  if (rest.content === undefined && body !== undefined) rest.content = body;
+  return rest;
+}
 
 const templateSchema = Joi.object({
   name: Joi.string().max(100).required(),
@@ -54,7 +64,7 @@ router.get('/:id', (req, res) => {
  * }
  */
 router.post('/', (req, res) => {
-  const { error, value } = templateSchema.validate(req.body, { abortEarly: false });
+  const { error, value } = templateSchema.validate(normalizeBody(req.body), { abortEarly: false });
   if (error) {
     return res.status(400).json({
       success: false,
@@ -83,7 +93,7 @@ router.put('/:id', (req, res) => {
   const existing = templateRepo.findById(id);
   if (!existing) return res.status(404).json({ success: false, message: '템플릿을 찾을 수 없습니다' });
 
-  const { error, value } = templateSchema.validate(req.body, { abortEarly: false, allowUnknown: true });
+  const { error, value } = templateSchema.validate(normalizeBody(req.body), { abortEarly: false, allowUnknown: true });
   if (error) {
     return res.status(400).json({ success: false, errors: error.details.map(d => d.message) });
   }
@@ -96,6 +106,31 @@ router.put('/:id', (req, res) => {
  * DELETE /api/templates/:id
  * 템플릿 비활성화 (soft delete)
  */
+/**
+ * PATCH /api/templates/:id
+ * 일부 필드만 수정 (PUT 은 전체 교체)
+ */
+router.patch('/:id', (req, res) => {
+  const id = Number(req.params.id);
+  const existing = templateRepo.findById(id);
+  if (!existing) return res.status(404).json({ success: false, message: '템플릿을 찾을 수 없습니다' });
+
+  const patchSchema = templateSchema.fork(['name', 'type', 'content'], s => s.optional()).min(1);
+  const { error, value } = patchSchema.validate(normalizeBody(req.body), { abortEarly: false });
+  if (error) {
+    return res.status(400).json({ success: false, errors: error.details.map(d => d.message) });
+  }
+  try {
+    templateRepo.update(id, value);
+  } catch (err) {
+    if (err.message.includes('UNIQUE')) {
+      return res.status(409).json({ success: false, message: `이미 존재하는 템플릿 이름: ${value.name}` });
+    }
+    throw err;
+  }
+  res.json({ success: true, message: '템플릿 수정 완료', data: templateRepo.findById(id) });
+});
+
 router.delete('/:id', (req, res) => {
   const id = Number(req.params.id);
   const existing = templateRepo.findById(id);

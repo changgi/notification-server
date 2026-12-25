@@ -156,6 +156,7 @@ async function createAndRun({ tenantId = 'default', name, reportType, format = '
         try {
           const emailSvc = require('../services/emailService');
           await emailSvc.sendEmail({
+            system: true,   // 내보내기 결과를 요청한 운영자에게 전달
             to: notifyEmail, subject: `[리포트 완료] ${name}`,
             html: `<p>${name} 내보내기가 완료되었습니다.</p><p>파일: ${path.basename(result.filePath)}<br>행 수: ${result.rowCount.toLocaleString()}<br>크기: ${(result.fileSize/1024).toFixed(1)}KB</p>`,
           });

@@ -1,0 +1,23 @@
+{
+  "root": true,
+  "parserOptions": { "ecmaVersion": 2022, "sourceType": "script" },
+  "env": { "node": true, "es2022": true },
+  "rules": {
+    "no-undef": "error",
+    "no-dupe-keys": "error",
+    "no-dupe-args": "error",
+    "no-unreachable": "error",
+    "no-const-assign": "error",
+    "no-redeclare": "error",
+    "no-func-assign": "error",
+    "no-self-assign": "error",
+    "no-cond-assign": "error",
+    "no-unsafe-negation": "error",
+    "use-isnan": "error",
+    "valid-typeof": "error",
+    "getter-return": "error"
+  },
+  "overrides": [
+    { "files": ["tests/**/*.js"], "env": { "jest": true } }
+  ]
+}

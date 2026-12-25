@@ -226,13 +226,12 @@ function getTenantStats(tenantId, { from, to } = {}) {
 
 /**
  * 요청에서 테넌트 ID 추출 및 req.tenantId 설정
- * 우선순위: X-Tenant-ID 헤더 > API Key 연결 테넌트 > 'default'
+ * 여기서는 X-Tenant-ID 헤더(없으면 'default')로 먼저 정한다.
+ * 테넌트 전용 API Key 라면 이후 requireApiKey 가 키의 테넌트로 확정한다
+ * (헤더가 다른 테넌트를 가리키면 403).
  */
 function tenantMiddleware(req, res, next) {
-  const headerTenant = req.headers['x-tenant-id'];
-  const apiKeyTenant = req.apiKeyTenantId; // apiKeyAuth에서 설정
-
-  req.tenantId = headerTenant || apiKeyTenant || 'default';
+  req.tenantId = req.headers['x-tenant-id'] || 'default';
 
   // 테넌트 유효성 확인 (라우트별로 선택적 적용)
   if (req.tenantId !== 'default') {

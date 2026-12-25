@@ -78,7 +78,7 @@ async function send({
   let templateSubj = subject || '';
   if (templateId) {
     const db  = getDb();
-    const tpl = db.prepare('SELECT * FROM templates WHERE id=?').get(templateId);
+    const tpl = db.prepare('SELECT * FROM templates WHERE id=? AND tenant_id=?').get(templateId, tenantId || 'default');
     db.close();
     if (tpl) { templateBody = tpl.body || tpl.content || ''; templateSubj = tpl.subject || subject || ''; }
   }

@@ -1,30 +1,7 @@
 // tests/i18nService.test.js
 process.env.NODE_ENV = 'test';
 
-jest.mock('../src/db/database', () => {
-  const Database = require('better-sqlite3');
-  const db = new Database(':memory:');
-  db.exec(`
-    CREATE TABLE IF NOT EXISTS templates (
-      id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE,
-      type TEXT, subject TEXT, content TEXT NOT NULL, html TEXT,
-      variables TEXT, description TEXT, is_active INTEGER DEFAULT 1,
-      created_at DATETIME DEFAULT (datetime('now')),
-      updated_at DATETIME DEFAULT (datetime('now'))
-    );
-    CREATE TABLE IF NOT EXISTS api_keys (
-      id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, key_hash TEXT UNIQUE,
-      key_prefix TEXT, scopes TEXT DEFAULT 'all', rate_limit INTEGER DEFAULT 100,
-      is_active INTEGER DEFAULT 1, last_used DATETIME, expires_at DATETIME,
-      created_at DATETIME DEFAULT (datetime('now'))
-    );
-    CREATE TABLE IF NOT EXISTS api_key_usage (
-      id INTEGER PRIMARY KEY AUTOINCREMENT, key_id INTEGER, endpoint TEXT,
-      method TEXT, status INTEGER, created_at DATETIME DEFAULT (datetime('now'))
-    );
-  `);
-  return db;
-});
+// DB는 목을 쓰지 않는다 (tests/helpers/setupEnv.js 가 임시 DB 파일을 지정).
 
 const { t, parseLocale, renderLocalizedTemplate, registerLocalizedTemplates, SUPPORTED_LOCALES } = require('../src/i18n/i18nService');
 

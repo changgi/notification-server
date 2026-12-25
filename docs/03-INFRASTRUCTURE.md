@@ -97,7 +97,7 @@ services:
       - "3000:3000"
     environment:
       - NODE_ENV=production
-      - REDIS_HOST=redis
+      - REDIS_URL=redis://redis:6379
       - DB_PATH=/app/data/notifications.db
     volumes:
       - ./data:/app/data

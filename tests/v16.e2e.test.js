@@ -2,48 +2,23 @@
 // 종합 E2E 테스트 — 주요 API 엔드포인트 전체 커버
 'use strict';
 
-process.env.NODE_ENV = 'test';
-process.env.PORT     = '3099';
-
 const request  = require('supertest');
-const path     = require('path');
-const fs       = require('fs');
-
-// 테스트 DB 격리
-const TEST_DB = path.join(__dirname, '../data/test_v16.db');
-process.env.TEST_DB_PATH = TEST_DB;
 
 let app, apiKey;
 
-// ── 셋업 ──────────────────────────────────────────────────────────
+// ── 셋업 ── (임시 DB 는 tests/helpers/setupEnv.js 가 준비한다)
 beforeAll(async () => {
-  // 기존 테스트 DB 삭제
-  if (fs.existsSync(TEST_DB)) fs.unlinkSync(TEST_DB);
-
-  // DB 경로 오버라이드
-  jest.mock('better-sqlite3', () => {
-    const orig = jest.requireActual('better-sqlite3');
-    return function(dbPath, opts) {
-      const testPath = process.env.TEST_DB_PATH || dbPath;
-      return new orig(testPath, opts);
-    };
-  });
-
   app = require('../src/index');
 
   // API Key 생성
-  // 키 발급은 admin 인증이 필요하므로 마스터 키로 발급받는다 (응답 필드: data.rawKey)
-  const masterKey = process.env.MASTER_API_KEY || 'dev-master-key-change-in-production';
+  // 키 발급은 admin 인증이 필요하므로 마스터 키로 발급받는다
+  const masterKey = process.env.MASTER_API_KEY;
   const res = await request(app)
     .post('/api/keys')
     .set({ Authorization: `Bearer ${masterKey}` })
     .send({ name: 'test-key', scopes: ['all'] });
-  apiKey = res.body?.data?.rawKey || masterKey;
+  apiKey = res.body.data.key;
 }, 30_000);
-
-afterAll(() => {
-  if (fs.existsSync(TEST_DB)) fs.unlinkSync(TEST_DB);
-});
 
 const auth = () => ({ Authorization: `Bearer ${apiKey}` });
 

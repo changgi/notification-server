@@ -251,9 +251,9 @@ class NotificationClientV2 {
     return this.GET('/api/logs', { channel, from, to, page, limit });
   }
 
-  /** 발송 통계 리포트 */
+  /** 발송 통계 리포트 (기간을 주면 /custom, 없으면 어제 하루 /daily) */
   getReport({ from, to } = {}) {
-    return this.GET('/api/reports/summary', { from, to });
+    return (from && to) ? this.GET('/api/reports/custom', { from, to }) : this.GET('/api/reports/daily');
   }
 }
 

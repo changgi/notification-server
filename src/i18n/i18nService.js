@@ -12,6 +12,7 @@
  */
 
 const db     = require('../db/database');
+const { currentTenantId } = require('../tenant/tenantContext');
 const logger = require('../utils/logger');
 
 // ── 지원 언어 ────────────────────────────────
@@ -92,23 +93,21 @@ function t(key, vars = {}, locale = DEFAULT_LOCALE) {
  * "edu_welcome" + "en" → edu_welcome_en → edu_welcome_ko → edu_welcome
  */
 function findLocalizedTemplate(baseName, locale = DEFAULT_LOCALE) {
+  // [템플릿 이름, 그 템플릿의 언어] 후보. 접미사가 없는 이름은 기본 언어다.
   const candidates = [];
+  if (locale && locale !== DEFAULT_LOCALE) candidates.push([`${baseName}_${locale}`, locale]);
+  candidates.push([`${baseName}_${DEFAULT_LOCALE}`, DEFAULT_LOCALE]);
+  candidates.push([baseName, DEFAULT_LOCALE]);
 
-  if (locale && locale !== DEFAULT_LOCALE) {
-    candidates.push(`${baseName}_${locale}`);
-  }
-  candidates.push(`${baseName}_${DEFAULT_LOCALE}`);
-  candidates.push(baseName);
-
-  for (const name of candidates) {
+  for (const [name, resolvedLocale] of candidates) {
     const row = db.prepare(`
-      SELECT * FROM templates WHERE name = ? AND is_active = 1
-    `).get(name);
+      SELECT * FROM templates WHERE tenant_id = ? AND name = ? AND is_active = 1
+    `).get(currentTenantId(), name);
 
     if (row) {
       if (row.variables) row.variables = JSON.parse(row.variables);
       logger.debug(`[i18n] 템플릿 찾음: ${name} (요청: ${locale})`);
-      return { ...row, resolvedLocale: name.split('_').pop() || DEFAULT_LOCALE };
+      return { ...row, resolvedLocale };
     }
   }
 
@@ -200,9 +199,9 @@ function localeMiddleware(req, res, next) {
  */
 function registerLocalizedTemplates({ baseName, type, variables = [], locales }) {
   const stmt = db.prepare(`
-    INSERT INTO templates (name, type, subject, content, html, variables)
-    VALUES (@name, @type, @subject, @content, @html, @variables)
-    ON CONFLICT(name) DO UPDATE SET
+    INSERT INTO templates (tenant_id, name, type, subject, content, html, variables)
+    VALUES (@tenantId, @name, @type, @subject, @content, @html, @variables)
+    ON CONFLICT(tenant_id, name) DO UPDATE SET
       subject=excluded.subject, content=excluded.content,
       html=excluded.html, variables=excluded.variables, updated_at=datetime('now','localtime')
   `);
@@ -211,7 +210,7 @@ function registerLocalizedTemplates({ baseName, type, variables = [], locales })
   db.transaction((entries) => {
     for (const [locale, data] of Object.entries(entries)) {
       const name = locale === DEFAULT_LOCALE ? baseName : `${baseName}_${locale}`;
-      stmt.run({
+      stmt.run({ tenantId: currentTenantId(),
         name, type,
         subject:   data.subject   || null,
         content:   data.content,

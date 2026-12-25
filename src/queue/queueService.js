@@ -5,6 +5,7 @@ const { isRedisAvailable, getSmsQueue, getEmailQueue, getKakaoQueue, getReportQu
 const { logRepo }    = require('../db/repository');
 const { emitSendLog } = require('../realtime/socketServer');
 const logger = require('../utils/logger');
+const { currentTenantId } = require('../tenant/tenantContext');   // 큐 작업에 테넌트를 실어 보낸다
 
 // ── 큐 추가 옵션 ─────────────────────────────
 function makeJobOpts({ priority = 'normal', delay = 0, attempts } = {}) {
@@ -31,7 +32,7 @@ async function enqueueSms(params) {
   emitSendLog({ id: logId, type: 'SMS', provider: 'sens', recipient: to, status: 'pending' });
 
   if (await isRedisAvailable()) {
-    const job = await getSmsQueue().add('send', { to, content, type, subject, logId }, makeJobOpts({ priority, delay }));
+    const job = await getSmsQueue().add('send', { tenantId: currentTenantId(), to, content, type, subject, logId }, makeJobOpts({ priority, delay }));
     logger.info('[Queue] SMS 작업 추가', { jobId: job.id, to });
     return { logId, jobId: job.id, queued: true };
   }
@@ -56,7 +57,7 @@ async function enqueueSmsTemplate({ to, templateId, templateName, variables = {}
   emitSendLog({ id: logId, type: 'SMS', provider: 'sens', recipient: to, status: 'pending' });
 
   if (await isRedisAvailable()) {
-    const job = await getSmsQueue().add('send-template', { to, templateId, templateName, variables, logId }, makeJobOpts({ priority, delay }));
+    const job = await getSmsQueue().add('send-template', { tenantId: currentTenantId(), to, templateId, templateName, variables, logId }, makeJobOpts({ priority, delay }));
     return { logId, jobId: job.id, queued: true };
   }
 
@@ -74,7 +75,7 @@ async function enqueueSmsTemplate({ to, templateId, templateName, variables = {}
  */
 async function enqueueSmsBulk({ messages, type = 'SMS' }) {
   if (await isRedisAvailable()) {
-    const job = await getSmsQueue().add('send-bulk', { messages, type }, { priority: 10 });
+    const job = await getSmsQueue().add('send-bulk', { tenantId: currentTenantId(), messages, type }, { priority: 10 });
     logger.info('[Queue] SMS 대량 작업 추가', { jobId: job.id, count: messages.length });
     return { jobId: job.id, queued: true, count: messages.length };
   }
@@ -94,7 +95,7 @@ async function enqueueEmail(params) {
   emitSendLog({ id: logId, type: 'EMAIL', provider, recipient, status: 'pending' });
 
   if (await isRedisAvailable()) {
-    const job = await getEmailQueue().add('send', { to, subject, html, text, cc, bcc, provider, logId }, makeJobOpts({ priority, delay }));
+    const job = await getEmailQueue().add('send', { tenantId: currentTenantId(), to, subject, html, text, cc, bcc, provider, logId }, makeJobOpts({ priority, delay }));
     return { logId, jobId: job.id, queued: true };
   }
 
@@ -115,7 +116,7 @@ async function enqueueEmailTemplate({ to, templateId, templateName, variables = 
   emitSendLog({ id: logId, type: 'EMAIL', provider, recipient, status: 'pending' });
 
   if (await isRedisAvailable()) {
-    const job = await getEmailQueue().add('send-template', { to, templateId, templateName, variables, provider, logId }, makeJobOpts({ priority, delay }));
+    const job = await getEmailQueue().add('send-template', { tenantId: currentTenantId(), to, templateId, templateName, variables, provider, logId }, makeJobOpts({ priority, delay }));
     return { logId, jobId: job.id, queued: true };
   }
 
@@ -135,7 +136,7 @@ async function enqueueAlimtalk({ to, templateCode, variables = {}, fallbackSms =
   const logId = logRepo.create({ type: 'SMS', provider: 'kakao_alimtalk', recipient: to, content: `[알림톡] ${templateCode}` });
 
   if (await isRedisAvailable()) {
-    const job = await getKakaoQueue().add('alimtalk', { to, templateCode, variables, fallbackSms, logId }, makeJobOpts({ priority, delay }));
+    const job = await getKakaoQueue().add('alimtalk', { tenantId: currentTenantId(), to, templateCode, variables, fallbackSms, logId }, makeJobOpts({ priority, delay }));
     return { logId, jobId: job.id, queued: true };
   }
 

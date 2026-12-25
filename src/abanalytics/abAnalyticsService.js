@@ -150,9 +150,11 @@ async function autoApplyWinner(testId, tenantId = 'default', { threshold = 0.95 
   // ab_tests 테이블에 승자 기록
   const db = getDb();
   try {
-    db.prepare('UPDATE ab_tests SET winner_variant=?, status=? WHERE id=?').run(winner, 'completed', testId);
+    db.prepare("UPDATE ab_tests SET winner_variant=?, status='done', ended_at=CURRENT_TIMESTAMP WHERE id=?").run(winner, testId);
     db.prepare('INSERT INTO ab_auto_actions(test_id,tenant_id,action,winner,reason) VALUES(?,?,?,?,?)').run(testId, tenantId, 'promote_winner', winner, analysis.recommendation);
-  } catch {}
+  } catch (err) {
+    logger.warn('[ABAnalytics] 승자 기록 실패', { testId, error: err.message });
+  }
   db.close();
 
   logger.info('[ABAnalytics] 자동 승자 적용', { testId, winner });

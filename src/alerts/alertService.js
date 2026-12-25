@@ -117,6 +117,7 @@ async function sendAlertEmail({ title, message }) {
   // emailService를 동적 require (순환 의존 방지)
   const { sendEmail } = require('../services/emailService');
   await sendEmail({
+    system: true,   // 운영자 알림
     to: ALERT_EMAIL,
     subject: `[알림] ${title}`,
     html: `

@@ -44,7 +44,7 @@ const DATA_SOURCES = {
     db.prepare("SELECT COUNT(*) AS value FROM smart_retry_queue WHERE tenant_id=? AND status='pending'").get(tenantId)?.value || 0,
 
   daily_trend: (db, tenantId, params = {}) => {
-    const days = parseInt(params.days || 7);
+    const days = Math.min(365, Math.max(1, parseInt(params.days) || 7));
     return db.prepare(`
       SELECT DATE(created_at) AS date, COUNT(*) AS value
       FROM send_logs WHERE tenant_id=? AND created_at > date('now', '-${days} days')

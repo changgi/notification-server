@@ -1,25 +1,7 @@
 // tests/blocklistService.test.js
 process.env.NODE_ENV = 'test';
 
-jest.mock('../src/db/database', () => {
-  const Database = require('better-sqlite3');
-  const db = new Database(':memory:');
-  db.exec(`
-    CREATE TABLE IF NOT EXISTS blocklist (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      channel TEXT NOT NULL,
-      address TEXT NOT NULL,
-      reason TEXT,
-      blocked_by TEXT DEFAULT 'system',
-      is_active INTEGER DEFAULT 1,
-      created_at DATETIME DEFAULT (datetime('now')),
-      UNIQUE(channel, address)
-    );
-    CREATE INDEX IF NOT EXISTS idx_block_address ON blocklist(address);
-    CREATE INDEX IF NOT EXISTS idx_block_channel ON blocklist(channel);
-  `);
-  return db;
-});
+// DB는 목을 쓰지 않는다 (tests/helpers/setupEnv.js 가 임시 DB 파일을 지정).
 
 const { block, unblock, isBlocked, findAll } = require('../src/blocklist/blocklistService');
 

@@ -264,14 +264,18 @@ async function _executeActions(ast, context, tenantId, rule) {
       const recipient = _resolveTemplate(action.recipient || '', context);
       switch (action.type) {
         case 'send': {
-          if (action.channel === 'EMAIL' || action.channel === 'PUSH' || action.channel === 'INAPP') {
-            const cv2 = require('../notifcenterv2/centerV2Service');
-            cv2.push({ tenantId, recipient, title: _resolveTemplate(action.title || action.template || 'DSL 알림', context), body: _resolveTemplate(action.content || action.body || '', context) });
-          } else if (action.channel === 'SMS') {
-            const smsSvc = require('../services/smsService');
-            await smsSvc.sendSms({ to: recipient, content: _resolveTemplate(action.content || '', context) }).catch(() => {});
+          const text  = _resolveTemplate(action.content || action.body || '', context);
+          const title = _resolveTemplate(action.title || action.template || 'DSL 알림', context);
+          if (action.channel === 'PUSH' || action.channel === 'INAPP') {
+            // 인앱 알림 센터
+            require('../notifcenterv2/centerV2Service').push({ tenantId, recipient, title, body: text });
+            actionResults.push({ type: 'send', channel: action.channel, recipient, ok: true });
+          } else {
+            // EMAIL · SMS 는 실제로 발송한다 (수신거부·한도 확인, 발송 이력 기록 포함)
+            const sent = await require('../services/dispatch').dispatch({ channel: action.channel, to: recipient, subject: title, content: text });
+            if (!sent.ok) status = 'partial';
+            actionResults.push({ type: 'send', channel: action.channel, recipient, ok: sent.ok, ...(sent.ok ? { logId: sent.logId } : { error: sent.error }) });
           }
-          actionResults.push({ type: 'send', channel: action.channel, recipient, ok: true });
           break;
         }
         case 'webhook': {
