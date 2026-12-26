@@ -60,10 +60,13 @@ function tryPrepare(sql) {
   for (const f of FILLERS) {
     try { db.prepare(sql.split('\u0000').join(f)); return 'ok'; } catch (e) { last = e; }
   }
-  // 어떤 자리표시자로도 "없는 컬럼/테이블" 오류가 같으면 조립부와 무관한 진짜 오류다
-  if (/no such (column|table)/.test(last.message)) {
-    const msgs = new Set(FILLERS.map((f) => { try { db.prepare(sql.split('\u0000').join(f)); return 'ok'; } catch (e) { return e.message; } }));
-    if (msgs.size === 1) throw last;
+  // 자리표시자에 따라 문법 오류가 먼저 나기도 한다. 한 번이라도 "없는 컬럼/테이블"이 나왔고
+  // 그 이름이 자리표시자(id)에서 온 것이 아니면 조립부와 무관한 진짜 오류로 본다.
+  for (const f of FILLERS) {
+    try { db.prepare(sql.split('\u0000').join(f)); } catch (e) {
+      const m = /no such (?:column|table): (\S+)/.exec(e.message);
+      if (m && m[1] !== 'id' && m[1] !== 'x') throw e;
+    }
   }
   return 'skipped';
 }

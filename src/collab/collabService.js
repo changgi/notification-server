@@ -306,7 +306,7 @@ function getStats(tenantId = 'default') {
 function _addComment(db, alertId, author, body, mentions = [], isSystem = false) {
   return db.prepare(`
     INSERT INTO collab_comments(alert_id,tenant_id,author,body,mentions,is_system)
-    SELECT tenant_id,tenant_id,?,?,?,? FROM collab_alerts WHERE id=?
+    SELECT id,tenant_id,?,?,?,? FROM collab_alerts WHERE id=?
   `).run(author, body, JSON.stringify(mentions), isSystem ? 1 : 0, alertId).lastInsertRowid;
 }
 

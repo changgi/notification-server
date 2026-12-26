@@ -15,6 +15,17 @@ const { requireApiKey } = require('../auth/apiKeyAuth');
  * 공급자(SENS·SendGrid·SES·Aligo)에서 배달 상태 콜백 수신
  */
 router.post('/dlr/:provider', (req, res) => {
+  // 발송사는 API Key 없이 호출한다. DLR_WEBHOOK_TOKEN 을 설정하면 발송사 콘솔에 등록하는 콜백 주소에
+  // ?token=... 을 붙여(또는 X-Webhook-Token 헤더로) 같은 값을 보내야만 받아들인다. 설정하지 않으면
+  // 메시지 ID 를 아는 누구나 배달 상태를 바꿀 수 있으므로 운영에서는 설정을 권한다.
+  const expected = process.env.DLR_WEBHOOK_TOKEN;
+  if (expected) {
+    const given = String(req.query.token || req.get('x-webhook-token') || '');
+    const a = Buffer.from(given), b = Buffer.from(expected);
+    if (a.length !== b.length || !require('crypto').timingSafeEqual(a, b)) {
+      return res.status(401).json({ success: false, message: '웹훅 토큰이 올바르지 않습니다' });
+    }
+  }
   const result = handleDlr(req.params.provider, req.body);
   res.json({ success: true, updated: !!result });
 });

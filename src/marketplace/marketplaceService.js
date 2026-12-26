@@ -174,7 +174,7 @@ function install(listingId, tenantId = 'default', options = {}) {
     UPDATE marketplace_listings SET install_count=install_count+1 WHERE id=?
   `).run(listingId);
 
-  const tpl = db.prepare('SELECT * FROM templates WHERE id=?').get(tplId);
+  const tpl = db.prepare('SELECT * FROM templates WHERE id=? AND tenant_id=?').get(tplId, tenantId);
   db.close();
   return { installed: true, templateId: tplId, template: tpl };
 }

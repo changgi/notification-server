@@ -255,12 +255,12 @@ function getApiKeyStats(tenantId = 'default', { from, to } = {}) {
   const rows = db.prepare(`
     SELECT ak.name AS key_name, ak.key_prefix,
       COUNT(u.id)  AS total_calls,
-      COUNT(DISTINCT DATE(u.used_at)) AS active_days,
-      MAX(u.used_at) AS last_used
+      COUNT(DISTINCT DATE(u.created_at)) AS active_days,
+      MAX(u.created_at) AS last_used
     FROM api_keys ak
-    LEFT JOIN api_key_usage u ON u.api_key_id = ak.id
-      ${from ? "AND DATE(u.used_at) >= ?" : ""}
-      ${to   ? "AND DATE(u.used_at) <= ?" : ""}
+    LEFT JOIN api_key_usage u ON u.key_id = ak.id
+      ${from ? "AND DATE(u.created_at) >= ?" : ""}
+      ${to   ? "AND DATE(u.created_at) <= ?" : ""}
     WHERE ak.tenant_id = ?
     GROUP BY ak.id ORDER BY total_calls DESC
   `).all(...(from ? [from] : []), ...(to ? [to] : []), tenantId);
@@ -274,13 +274,13 @@ function getEndpointStats(tenantId = 'default', { from, to, limit = 20 } = {}) {
   const rows = db.prepare(`
     SELECT endpoint,
       COUNT(*) AS total_calls,
-      SUM(CASE WHEN success=1 THEN 1 ELSE 0 END) AS success_calls,
-      COUNT(DISTINCT DATE(used_at))               AS active_days,
-      MAX(used_at) AS last_called
+      SUM(CASE WHEN status < 400 THEN 1 ELSE 0 END) AS success_calls,
+      COUNT(DISTINCT DATE(created_at))            AS active_days,
+      MAX(created_at) AS last_called
     FROM api_key_usage
-    WHERE api_key_id IN (SELECT id FROM api_keys WHERE tenant_id=?)
-      ${from ? "AND DATE(used_at) >= ?" : ""}
-      ${to   ? "AND DATE(used_at) <= ?" : ""}
+    WHERE key_id IN (SELECT id FROM api_keys WHERE tenant_id=?)
+      ${from ? "AND DATE(created_at) >= ?" : ""}
+      ${to   ? "AND DATE(created_at) <= ?" : ""}
     GROUP BY endpoint ORDER BY total_calls DESC LIMIT ?
   `).all(tenantId, ...(from ? [from] : []), ...(to ? [to] : []), limit);
   db.close();

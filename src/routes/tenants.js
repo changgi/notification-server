@@ -38,7 +38,7 @@ router.get('/', (req, res) => {
  */
 router.post('/', (req, res) => {
   const { name } = req.body;
-  if (!name?.trim()) return res.status(400).json({ success: false, message: 'name 필드 필수' });
+  if (typeof name !== 'string' || !name.trim()) return res.status(400).json({ success: false, message: 'name 필드 필수' });
 
   try {
     const tenant = createTenant(req.body);

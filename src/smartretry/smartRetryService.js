@@ -87,6 +87,7 @@ function enqueue({
   subject, content, templateId, errorMsg,
   strategy = 'exponential', maxAttempts,
 }) {
+  if (!channel || !recipient) throw new Error('channel, recipient 필수');
   const failure    = classifyFailure(errorMsg);
   if (!failure.retryable) {
     logger.info('[SmartRetry] 영구 실패 — 재시도 생략', { code: failure.code, recipient });

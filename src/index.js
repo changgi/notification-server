@@ -2,6 +2,7 @@
 require('dotenv').config();
 const http    = require('http');
 const express = require('express');
+require('./utils/asyncRoutes');   // async 핸들러의 오류를 오류 처리기로 (라우터를 불러오기 전에)
 const morgan  = require('morgan');
 const rateLimit = require('express-rate-limit');
 const path    = require('path');
@@ -245,6 +246,50 @@ app.use((req, res, next) => {
   }
   next();
 });
+
+app.use(require('./middlewares/bodyShape'));
+
+// 많은 라우트가 catch (err) 에서 err.message 를 그대로 응답에 싣는다. DB 내부 문구(테이블·컬럼 이름,
+// 제약 조건)가 밖으로 나가지 않도록 응답 직전에 한 번 걸러 일반 문구로 바꾸고, 원문은 로그에 남긴다.
+const INTERNAL_ERROR_TEXT = /constraint failed|SQLITE_|no such (column|table)|datatype mismatch|syntax error|Too (few|many) parameter|can only bind/i;
+app.use((req, res, next) => {
+  const json = res.json.bind(res);
+  res.json = (body) => {
+    if (body && typeof body === 'object' && res.statusCode >= 400) {
+      for (const key of ['message', 'error']) {
+        if (typeof body[key] === 'string' && INTERNAL_ERROR_TEXT.test(body[key])) {
+          logger.warn('내부 오류 문구를 응답에서 가림', { method: req.method, path: req.path, status: res.statusCode, original: body[key] });
+          body = { ...body, [key]: /NOT NULL|constraint/i.test(body[key]) ? '필수 값이 빠졌거나 형식이 올바르지 않습니다' : '요청을 처리할 수 없습니다' };
+        }
+      }
+    }
+    return json(body);
+  };
+  next();
+});
+
+// 쿼리 값 정리. 핸들러들은 쿼리 값을 문자열로 가정하고 곧바로 SQL 에 바인딩하거나 parseInt 한다.
+//   - ?status[]=x, ?a[b]=c 처럼 배열·객체로 들어온 값은 문자열 하나로 줄이거나 버린다 (바인딩 오류 방지)
+//   - limit·offset·page·days 같은 숫자 항목이 숫자가 아니거나 음수이면 버려서 기본값이 쓰이게 한다
+const NUMERIC_QUERY = new Set(['limit', 'offset', 'page', 'pageSize', 'perPage', 'size', 'days', 'hours', 'minutes', 'months', 'weeks', 'top', 'n', 'count', 'window', 'threshold', 'minSends', 'min', 'max']);
+const MAX_LIMIT = 10000;
+app.use((req, res, next) => {
+  const q = req.query;
+  if (q && typeof q === 'object') {
+    for (const key of Object.keys(q)) {
+      let v = q[key];
+      if (Array.isArray(v)) v = v.filter(x => typeof x === 'string').pop();
+      if (typeof v !== 'string') { delete q[key]; continue; }
+      if (NUMERIC_QUERY.has(key)) {
+        const n = Number(v);
+        if (v.trim() === '' || !Number.isFinite(n) || n < 0) { delete q[key]; continue; }
+        if (key === 'limit' && n > MAX_LIMIT) v = String(MAX_LIMIT);
+      }
+      q[key] = v;
+    }
+  }
+  next();
+});
 app.use('/api/', rateLimit({
   // IP 당 분당 요청 수. 프록시 뒤에서 여러 사용자가 한 IP 로 보이면 RATE_LIMIT_PER_MINUTE 로 올린다.
   windowMs: 60000, max: parseInt(process.env.RATE_LIMIT_PER_MINUTE, 10) || 300,
@@ -410,7 +455,26 @@ app.get('/', (req, res) => {
 
 app.use((req, res) => res.status(404).json({ success: false, message: `경로 없음: ${req.path}` }));
 app.use((err, req, res, next) => {
-  logger.error('서버 에러', { error: err.message });
+  // 요청 쪽 잘못(깨진 JSON, 너무 큰 본문, 잘못된 URL 인코딩 등)은 4xx 로 그대로 답한다.
+  const status = err.status || err.statusCode;
+  if (status >= 400 && status < 500) {
+    const message = err.type === 'entity.parse.failed' ? '요청 본문이 올바른 JSON 이 아닙니다'
+      : err.type === 'entity.too.large' ? '요청 본문이 너무 큽니다' : (err.expose ? err.message : '잘못된 요청입니다');
+    return res.status(status).json({ success: false, message });
+  }
+  // DB 제약 위반은 빠진 필수 값, 없는 대상 참조, 중복에서 온다.
+  if (typeof err.code === 'string' && err.code.startsWith('SQLITE_CONSTRAINT')) {
+    logger.warn('제약 위반', { method: req.method, path: req.path, error: err.message });
+    if (err.code.includes('UNIQUE') || err.code.includes('PRIMARYKEY')) return res.status(409).json({ success: false, message: '이미 존재하는 값입니다' });
+    if (err.code.includes('FOREIGNKEY')) return res.status(404).json({ success: false, message: '참조하는 대상을 찾을 수 없습니다' });
+    return res.status(400).json({ success: false, message: '필수 값이 빠졌거나 형식이 올바르지 않습니다' });
+  }
+  // 서비스 계층은 입력 검증 실패를 new Error('… 필수') 로 알린다 (대부분의 라우트는 이를 잡아 400 으로 답한다).
+  // 잡지 않은 라우트에서 올라온 것도 같은 뜻이므로 400 으로 답한다. TypeError 등 프로그램 오류는 500 그대로.
+  if (err.constructor === Error && !err.code && err.message && err.message.length < 200) {
+    return res.status(/없음|찾을 수 없/.test(err.message) ? 404 : 400).json({ success: false, message: err.message });
+  }
+  logger.error('서버 에러', { method: req.method, path: req.path, error: err.message, stack: err.stack });
   res.status(500).json({ success: false, message: '서버 내부 오류' });
 });
 
@@ -454,6 +518,10 @@ if (process.env.NODE_ENV !== 'test') {
     httpServer.close(() => process.exit(0));
   };
   process.on('SIGTERM', () => shutdown('SIGTERM'));
+  // 예약 작업·이벤트 구독 등 요청 밖에서 난 Promise 거부로 서버가 내려가지 않게 기록만 한다.
+  process.on('unhandledRejection', (reason) => {
+    logger.error('처리되지 않은 Promise 거부', { error: reason && reason.message ? reason.message : String(reason), stack: reason && reason.stack });
+  });
   process.on('SIGINT',  () => shutdown('SIGINT'));
 }
 

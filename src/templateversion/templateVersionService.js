@@ -118,6 +118,7 @@ function createVersion(templateId, { tenantId = 'default', name, channel, subjec
 // ── 승인 워크플로우 ────────────────────────────────────────────────
 function submitForReview(versionId, actor) {
   const db = getDb();
+  if (!db.prepare('SELECT 1 FROM template_versions WHERE id=?').get(versionId)) { db.close(); throw new Error('버전 없음'); }
   db.prepare("UPDATE template_versions SET status='pending_review' WHERE id=?").run(versionId);
   db.prepare('INSERT INTO template_approvals(version_id,action,actor) VALUES(?,?,?)')
     .run(versionId, 'request_review', actor || 'api');
@@ -160,6 +161,7 @@ function approveVersion(versionId, { actor, comment } = {}) {
 
 function rejectVersion(versionId, { actor, comment } = {}) {
   const db = getDb();
+  if (!db.prepare('SELECT 1 FROM template_versions WHERE id=?').get(versionId)) { db.close(); throw new Error('버전 없음'); }
   db.prepare("UPDATE template_versions SET status='rejected', reviewed_by=?, reviewed_at=? WHERE id=?")
     .run(actor || 'admin', new Date().toISOString(), versionId);
   db.prepare('INSERT INTO template_approvals(version_id,action,actor,comment) VALUES(?,?,?,?)')

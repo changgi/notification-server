@@ -56,6 +56,7 @@ const RESOURCES = {
   '/api/widgets/widgets':            ['dashboard_widgets', 'widget_id'],
   '/api/dsl/rules':                  ['dsl_rules', 'rule_id'],
   '/api/tracking':                   ['send_logs', 'id'],
+  '/api/delivery':                   ['delivery_reports', 'message_id'],
 };
 
 let compiled = null;

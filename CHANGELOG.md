@@ -22,6 +22,13 @@ GitHub 공개 준비. 서버를 실제로 띄우고 테스트·정적 점검 도
 - 예약 발송 시각이 서버 시간대에 따라 다르게 해석되던 문제 (UTC ISO 로 저장)
 - AI 문안 생성이 Claude API 에 인증 헤더 없이 요청하던 문제 (`ANTHROPIC_API_KEY`, `AI_MODEL` 로 설정. 실제 호출은 미검증)
 
+### Fixed — 안정성
+- **try/catch 없는 async 핸들러의 오류가 Node 프로세스를 종료시키던 문제** (`src/utils/asyncRoutes.js`)
+- 잘못된 입력에 500 으로 답하던 경로 79개: 숫자가 아닌 `limit`·`days`, 배열·객체로 들어온 쿼리 값, 형식이 틀린 본문 항목,
+  빠진 필수 값. 깨진 JSON 본문은 400, DB 제약 위반은 400/404/409 로 답하고 내부 문구는 응답에서 가린다
+- 협업 알림 댓글·에스컬레이션이 항상 실패하던 SQL, API Key·엔드포인트 사용 통계가 없는 컬럼을 조회하던 SQL
+- 카카오 템플릿·상태 조회 실패는 500 대신 502
+
 ### Fixed — 라우팅·데이터
 - v21~v33 라우터 35개가 `src/index.js` 에 연결되지 않아 404 를 반환하던 문제, `routes/ab.js` 미연결
 - 스키마와 맞지 않던 SQL: `send_logs.channel`·`templates.channel`·`templates.body` 조회(6개 모듈), 과금·분석 백필·예측·
@@ -47,6 +54,9 @@ GitHub 공개 준비. 서버를 실제로 띄우고 테스트·정적 점검 도
 - SMTP TLS 인증서 검증을 켬 (`SMTP_TLS_REJECT_UNAUTHORIZED=false` 로만 끌 수 있음)
 - **SSRF 차단.** 웹훅·캠페인 webhook 노드·규칙 `call`·웹훅 디버거가 내부망 주소로 요청하지 않는다 (`src/utils/safeFetch.js`,
   사내 서버는 `WEBHOOK_ALLOWED_HOSTS`). 인증 없는 SNS 구독 확인 경로는 AWS SNS 주소만 호출한다
+- 배달 결과 상태 변경(`PATCH /api/delivery/:messageId/status`)이 다른 테넌트의 것도 바꿀 수 있던 문제,
+  마켓플레이스 설치가 다른 테넌트의 템플릿을 돌려줄 수 있던 문제
+- 배달 결과 콜백 보호용 `DLR_WEBHOOK_TOKEN` (선택)
 - 의존성: `nodemailer` 6 → 11, `multer` 1 → 2 (권고 해소). **Node.js 20 이상 필요**
 
 ### Changed
@@ -61,7 +71,7 @@ GitHub 공개 준비. 서버를 실제로 띄우고 테스트·정적 점검 도
 
 ### Added
 - 검증 도구: `npm run verify` (= `check` · `lint` · `check:sql` · `check:docs` · `test` · `smoke`)
-  - `check:sql` — 코드의 모든 SQL 을 실제 스키마에 대해 준비해 본다
+  - `check:sql` — 코드의 모든 SQL 을 실제 스키마에 대해 준비해 본다 (조건부로 조립되는 쿼리의 없는 컬럼도 잡도록 보강)
   - `check:docs` — 문서·SDK·CLI·관리 화면의 경로와 환경 변수 이름을 실제 코드와 대조한다
 - 테스트 298 → 457 (전부 통과). 실제 스키마를 쓰는 테스트 환경(`tests/helpers/`),
   전송 계층만 대체하는 `delivery.test.js`, 로컬 SMTP 서버로 실제 전송하는 `smtp.e2e.test.js`,
