@@ -127,8 +127,9 @@ async function send({
       }
 
       entry.status = 'success';
-      quotaSvc().recordUsage(tenantId, ch, 1);
-      eventBus().publish('send.success', { tenantId, channel: ch, recipient });
+      // SMS·이메일은 발송 서비스가 send.success 를 알리고, 그 구독자가 사용량을 기록한다.
+      // 여기서 또 기록하면 한 건이 세 번 집계된다. 카카오만 직접 알린다.
+      if (ch === 'KAKAO') eventBus().publish('send.success', { tenantId, channel: ch, count: 1, recipient });
 
       // 딜리버리 리포트 생성
       deliveryS().createReport({ tenantId, channel: ch, recipient, provider: entry.provider,

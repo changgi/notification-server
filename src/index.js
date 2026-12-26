@@ -499,6 +499,9 @@ try { connectJourney(); } catch (err) { logger.warn('[Init] connectJourney 실�
 try { startMonitor(60000); } catch {}
 
 if (process.env.NODE_ENV !== 'test') {
+  // 재발송 규칙이 등록한 재발송을 30초마다 실행한다
+  const { runPendingRetries } = require('./retry/retryRunner');
+  setInterval(() => { runPendingRetries().catch(err => logger.error('[RetryRule] 재발송 실행 오류', { error: err.message })); }, 30 * 1000).unref();
   initSocketServer(httpServer);
   httpServer.listen(PORT, async () => {
     const redisOk = await isRedisAvailable().catch(() => false);

@@ -320,7 +320,7 @@ function _evalOp(val, op, expected) {
     case 'lt':       return Number(val) < Number(expected);
     case 'contains': return String(val || '').includes(String(expected));
     case 'exists':   return val !== undefined && val !== null && val !== '';
-    default:         return true;
+    default:         return false;   // 모르는 연산자는 불일치
   }
 }
 

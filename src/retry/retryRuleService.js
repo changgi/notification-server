@@ -175,6 +175,7 @@ function listExecutions({ tenantId = 'default', ruleId, status, page = 1, limit 
  */
 function handleSendFailure(failedLog) {
   const { id: logId, tenantId = 'default', channel, recipient, errorMsg = '', attempt = 1 } = failedLog;
+  if (!logId) return null;   // 어느 발송 건인지 모르면 재발송할 내용을 찾을 수 없다
 
   const db    = getDb();
   const rules = db.prepare(`
@@ -242,6 +243,8 @@ async function processPendingRetries(sendFn) {
       processed++;
     } catch (err) {
       markExecution(exec.id, 'failed', err.message);
+      // 이번 시도를 실패로 적은 뒤에 다음 시도를 등록해야 시도 횟수가 맞게 세어진다
+      if (typeof err.afterMark === 'function') { try { err.afterMark(); } catch (e) { logger.error('[RetryRule] 다음 재발송 등록 실패', { error: e.message }); } }
       logger.error('[RetryRule] 재발송 실패', { execId: exec.id, error: err.message });
     }
   }

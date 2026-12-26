@@ -29,6 +29,11 @@ function checkSend(channel, recipients) {
   } catch (err) {
     return { status: 429, body: { success: false, code: 'QUOTA_EXCEEDED', errorCode: 'QUOTA_EXCEEDED', message: err.message } };
   }
+  // /api/quota/plans 로 정한 시간·일·월 한도
+  const quota = require('../quota/quotaService').checkQuota(currentTenantId(), channel, list.length || 1);
+  if (!quota.allowed) {
+    return { status: 429, body: { success: false, code: 'QUOTA_EXCEEDED', errorCode: 'QUOTA_EXCEEDED', message: quota.reason } };
+  }
   return null;
 }
 

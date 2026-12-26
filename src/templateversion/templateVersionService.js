@@ -85,9 +85,19 @@ function getCurrentVersion(templateId) {
 /**
  * 기존 템플릿을 수정할 때 새 버전 자동 생성
  */
-function createVersion(templateId, { tenantId = 'default', name, channel, subject, body,
-  variables, changeNote, createdBy = 'api', autoApprove = false }) {
+function createVersion(templateId, { tenantId = 'default', name, channel, subject, body, content,
+  variables, changeNote, changeLog, createdBy = 'api', autoApprove = false }) {
   const db = getDb();
+
+  // 템플릿 API 와 같은 이름(content)도 받고, 생략한 항목은 현재 템플릿에서 가져온다
+  const tpl = db.prepare('SELECT * FROM templates WHERE id=? AND tenant_id=?').get(templateId, tenantId);
+  if (!tpl) { db.close(); throw new Error('템플릿 없음'); }
+  body       = body ?? content;
+  changeNote = changeNote ?? changeLog;
+  name       = name || tpl.name;
+  channel    = channel || tpl.type;
+  subject    = subject ?? tpl.subject;
+  if (!body) { db.close(); throw new Error('content 필수'); }
 
   // 현재 최신 버전 번호
   const latest = db.prepare('SELECT MAX(version) AS v FROM template_versions WHERE template_id=?').get(templateId);
@@ -255,6 +265,9 @@ function getVersionStats(tenantId = 'default') {
 function _setCurrentVersion(db, templateId, newVersionId) {
   db.prepare('UPDATE template_versions SET is_current=0 WHERE template_id=?').run(templateId);
   db.prepare('UPDATE template_versions SET is_current=1 WHERE id=?').run(newVersionId);
+  // 현재 버전의 내용이 실제 발송에 쓰이는 템플릿에 반영되어야 한다 (승인만 하고 발송은 옛 내용으로 나가지 않게)
+  const v = db.prepare('SELECT subject, body FROM template_versions WHERE id=?').get(newVersionId);
+  if (v) db.prepare('UPDATE templates SET subject=COALESCE(?,subject), content=COALESCE(?,content) WHERE id=?').run(v.subject, v.body, templateId);
 }
 
 module.exports = {

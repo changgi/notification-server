@@ -17,9 +17,9 @@ const { runAsTenant } = require('../tenant/tenantContext');
  * @param {string} [m.provider]  이메일 발송 수단 (기본 smtp)
  * @returns {Promise<{ ok: boolean, logId?: number, skipped?: boolean, error?: string }>}
  */
-async function dispatch({ channel, to, subject, content, html, provider, tenantId }) {
+async function dispatch({ channel, to, subject, content, html, provider, tenantId, isRetry }) {
   // 요청 밖(예약 실행, 외부에서 들어온 웹훅 등)에서는 어느 테넌트의 발송인지 명시해야 한다
-  if (tenantId) return runAsTenant(tenantId, () => dispatch({ channel, to, subject, content, html, provider }));
+  if (tenantId) return runAsTenant(tenantId, () => dispatch({ channel, to, subject, content, html, provider, isRetry }));
 
   const ch = String(channel || '').toUpperCase();
   if (ch !== 'EMAIL' && ch !== 'SMS') return { ok: false, error: `지원하지 않는 채널: ${channel}` };
@@ -41,6 +41,8 @@ async function dispatch({ channel, to, subject, content, html, provider, tenantI
     return { ok: true, logId, result };
   } catch (err) {
     logRepo.updateResult(logId, { status: 'failed', errorMsg: err.message });
+    // 재발송 규칙이 이 실패를 보고 다음 시도를 등록한다. 재발송 자체의 실패는 재발송 실행기가 원래 건 기준으로 처리한다.
+    if (!isRetry && err.code !== 'BLOCKED_RECIPIENT') require('./announce').announceFailed({ channel: ch, recipient: to, errorMsg: err.message, logId });
     return { ok: false, logId, error: err.message };
   }
 }

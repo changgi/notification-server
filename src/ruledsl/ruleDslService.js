@@ -246,7 +246,7 @@ function _evalConditions(conditions, context) {
       case 'ends_with':                 return String(val || '').endsWith(cond.value);
       case 'exists':                    return val !== undefined && val !== null;
       case 'not_exists':                return val === undefined || val === null;
-      default:                          return true;
+      default:                          return false;   // 모르는 연산자는 불일치
     }
   });
 }

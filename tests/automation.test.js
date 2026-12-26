@@ -225,3 +225,236 @@ describe('수신자가 직접 한 수신거부·반송·스팸 신고는 발송�
     expect((await post('/api/email/send', { to: 'partial@test.com', subject: '결제 영수증', text: 't' })).status).toBe(200);
   });
 });
+
+describe('사용량 집계와 한도 (/api/quota)', () => {
+  const usage = async (headers, channel) => (await request(app).get(`/api/quota/usage/${channel}`).set(headers)).body.data.usage;
+
+  test('발송 한 건은 한 번만 집계되고, 발송한 테넌트의 사용량으로 잡힌다', async () => {
+    const t = (await post('/api/tenants', { name: 'quota-tenant' })).body.data.id;
+    const key = (await request(app).post('/api/keys').set(AUTH).set('X-Tenant-ID', t).send({ name: 'k', scopes: ['all'] })).body.data.key;
+    const T = { Authorization: `Bearer ${key}` };
+
+    const before = { mine: (await usage(T, 'EMAIL')).daily, def: (await usage(AUTH, 'EMAIL')).daily };
+    expect((await request(app).post('/api/email/send').set(T).send({ to: 'q1@test.com', subject: 's', text: 't' })).status).toBe(200);
+    expect((await request(app).post('/api/omnichannel/send').set(T).send({ recipient: 'q2@test.com', channels: ['EMAIL'], subject: 's', content: 'c' })).status).toBeLessThan(300);
+    await sleep(100);
+
+    expect((await usage(T, 'EMAIL')).daily - before.mine).toBe(2);   // 직접 1 + 옴니채널 1 (중복 집계 없음)
+    expect((await usage(AUTH, 'EMAIL')).daily - before.def).toBe(0); // default 테넌트로 새지 않는다
+  });
+
+  test('시간당 한도를 정하면 직접 발송도 그 한도에서 멈춘다', async () => {
+    const t = (await post('/api/tenants', { name: 'quota-limit' })).body.data.id;
+    const key = (await request(app).post('/api/keys').set(AUTH).set('X-Tenant-ID', t).send({ name: 'k', scopes: ['all'] })).body.data.key;
+    const T = { Authorization: `Bearer ${key}` };
+    expect((await request(app).put('/api/quota/plans').set(T).send({ channel: 'SMS', hourlyLimit: 2 })).status).toBeLessThan(300);
+
+    const send = async (to) => { const r = await request(app).post('/api/sms/send').set(T).send({ to, content: 'x' }); await sleep(50); return r; };
+    expect((await send('01066660001')).status).toBe(200);
+    expect((await send('01066660002')).status).toBe(200);
+    const third = await send('01066660003');
+    expect(third.status).toBe(429);
+    expect(third.body.code).toBe('QUOTA_EXCEEDED');
+    expect(axios.post).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('개인정보 삭제·열람 요청 (GDPR)', () => {
+  const WHO = 'erase-me@test.com';
+  test('삭제: 이 사람의 주소가 든 모든 표에서 지우고, 예약 발송도 없애며, 수신거부 기록은 남긴다', async () => {
+    await post('/api/contacts', { name: '지울 사람', channel: 'EMAIL', address: WHO, variables: { city: 'seoul' } });
+    await post('/api/email/send', { to: WHO, subject: '홍길동님 주문 내역', text: '주소: 서울시 …' });
+    await post('/api/email/send', { to: ['other@test.com', WHO], subject: '공동 수신', text: 't' });
+    await post('/api/schedule', { type: 'EMAIL', recipient: WHO, subject: '예약', content: '예약 본문', scheduledAt: new Date(Date.now() + 864e5).toISOString() });
+    await post('/api/gdpr/consents', { subject: WHO, purpose: 'marketing', granted: true });
+    await post('/api/subscriptions/unsubscribe', { address: WHO, channel: 'EMAIL' });
+    await post('/api/inbox/' + encodeURIComponent(WHO), { subject: '인박스', body: '본문' }).catch(() => {});
+
+    const reqId = (await post('/api/gdpr/requests', { requestType: 'delete', subject: 'Erase-Me@Test.com' })).body.data.id;   // 대소문자가 달라도 같은 사람
+    const done = await post(`/api/gdpr/requests/${reqId}/process`, {});
+    expect(done.status).toBe(200);
+    expect(done.body.data.status).toBe('completed');
+
+    // 주소가 남아 있는 표가 없어야 한다 (수신거부·처리 기록 제외)
+    const tables = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE 'search_%'").all().map(r => r.name);
+    const remaining = [];
+    for (const t of tables) {
+      const cols = db.prepare(`SELECT name FROM pragma_table_xinfo('${t}') WHERE hidden=0`).all().map(c => c.name);
+      for (const c of cols.filter(c => ['recipient', 'address', 'identifier', 'subject', 'content'].includes(c))) {
+        const n = db.prepare(`SELECT COUNT(*) AS n FROM ${t} WHERE lower(${c}) LIKE '%erase-me@test.com%'`).get().n;
+        if (n) remaining.push(`${t}.${c}`);
+      }
+    }
+    expect(remaining.sort()).toEqual(['gdpr_audit_trail.subject', 'gdpr_requests.subject', 'subscriptions.address']);
+
+    // 이력 행은 통계를 위해 남되 내용은 지워진다
+    const log = db.prepare("SELECT recipient, subject, content FROM send_logs WHERE recipient = '[DELETED]' LIMIT 1").get();
+    expect(log).toEqual({ recipient: '[DELETED]', subject: null, content: '[DELETED]' });
+    expect(db.prepare("SELECT COUNT(*) AS n FROM send_logs WHERE content LIKE '%서울시%'").get().n).toBe(0);
+
+    // 삭제 뒤에도 수신거부는 유효하다 (다시 발송되지 않는다)
+    expect((await post('/api/email/send', { to: WHO, subject: '광고', text: 'x' })).status).toBe(403);
+  });
+
+  test('열람: 이 사람에 대해 가진 데이터를 모아 돌려준다', async () => {
+    const who = 'export-me@test.com';
+    await post('/api/contacts', { name: '열람 요청자', channel: 'EMAIL', address: who, variables: { grade: 'vip' } });
+    await post('/api/email/send', { to: who, subject: '영수증', text: 't' });
+    await post('/api/gdpr/consents', { subject: who, purpose: 'marketing', granted: true });
+    const reqId = (await post('/api/gdpr/requests', { requestType: 'access', subject: who })).body.data.id;
+    const r = await post(`/api/gdpr/requests/${reqId}/process`, {});
+    expect(r.body.data.contacts).toEqual([expect.objectContaining({ name: '열람 요청자', address: who })]);
+    expect(r.body.data.sendLogs).toEqual([expect.objectContaining({ channel: 'EMAIL', subject: '영수증', status: 'success' })]);
+    expect(r.body.data.consents).toHaveLength(1);
+  });
+});
+
+describe('발송 규칙·청구', () => {
+  test('발송 규칙: 조건이 맞을 때만, 쿨다운 안에서는 한 번만', async () => {
+    const rule = await post('/api/send-rules', {
+      name: '고액 결제 알림', triggerEvent: 'payment.completed', conditions: [{ key: 'amount', op: 'gte', value: 100000 }],
+      channels: ['EMAIL'], subject: '{{name}}님 결제 완료', content: '{{amount}}원 결제되었습니다.', cooldownSec: 3600,
+    });
+    expect(rule.status).toBeLessThan(300);
+    const fire = (recipient, context) => post('/api/send-rules/trigger', { event: 'payment.completed', recipient, context });
+
+    await fire('rule-low@test.com', { name: '김소액', amount: 5000 });
+    await fire('rule-high@test.com', { name: '박고액', amount: 250000 });
+    await sleep(200);
+    await fire('rule-high@test.com', { name: '박고액', amount: 300000 });   // 쿨다운 중
+    await sleep(200);
+
+    expect(sendMail).toHaveBeenCalledTimes(1);
+    expect(sendMail.mock.calls[0][0]).toMatchObject({ to: 'rule-high@test.com', subject: '박고액님 결제 완료' });
+    expect(sendMail.mock.calls[0][0].html).toContain('250000원');
+  });
+
+  test('청구서: 무료 구간을 뺀 수량 × 단가, 부가세 10%', async () => {
+    const t = (await post('/api/tenants', { name: 'billing-tenant' })).body.data.id;
+    const key = (await request(app).post('/api/keys').set(AUTH).set('X-Tenant-ID', t).send({ name: 'k', scopes: ['all'], rateLimit: 100000 })).body.data.key;
+    const T = { Authorization: `Bearer ${key}` };
+    await request(app).put('/api/billing/plans').set(T).send({ channel: 'SMS', unitPrice: 20, freeTier: 2 });
+    for (let i = 0; i < 5; i++) await request(app).post('/api/sms/send').set(T).send({ to: `0105555000${i}`, content: 'x' });
+    axios.post.mockRejectedValueOnce(new Error('fail'));
+    await request(app).post('/api/sms/send').set(T).send({ to: '01055550009', content: 'x' });   // 실패 건은 청구하지 않는다
+
+    const today = new Date().toISOString().slice(0, 10);
+    const first = today.slice(0, 8) + '01';
+    const inv = await request(app).post('/api/billing/invoices/generate').set(T).send({ periodStart: first, periodEnd: '2099-12-31' });
+    expect(inv.status).toBeLessThan(300);
+    const sms = inv.body.data.line_items.find(l => l.channel === 'SMS');
+    expect(sms).toMatchObject({ count: 5, freeTier: 2, billable: 3, unitPrice: 20, amount: 60 });
+    expect(inv.body.data).toMatchObject({ subtotal: 60, tax_amount: 6, total_amount: 66 });
+  });
+});
+
+describe('재발송 규칙', () => {
+  const { runPendingRetries } = require('../src/retry/retryRunner');
+  const execs = (logId) => db.prepare('SELECT attempt, status, channel FROM retry_executions WHERE log_id = ? ORDER BY id').all(logId);
+
+  test('실패한 발송을 규칙에 따라 다시 보내고, 성공하면 멈춘다', async () => {
+    const rule = await post('/api/retry-rules', { name: 'SMS 재시도', triggerChannel: 'SMS', action: 'retry_same', maxAttempts: 3 });
+    expect(rule.status).toBe(201);
+
+    axios.post.mockRejectedValueOnce(new Error('SENS 일시 장애'));
+    const failed = await post('/api/sms/send', { to: '01044440001', content: '인증번호 9876' });
+    expect(failed.status).toBeGreaterThanOrEqual(400);
+    const logId = failed.body.logId;
+    await sleep(100);
+    expect(execs(logId)).toEqual([{ attempt: 1, status: 'pending', channel: 'SMS' }]);
+
+    // 1차 재발송도 실패 → 원래 건 기준으로 2차가 등록된다
+    axios.post.mockRejectedValueOnce(new Error('SENS 일시 장애'));
+    await runPendingRetries();
+    expect(execs(logId).map(e => e.status)).toEqual(['failed', 'pending']);
+
+    // 2차 재발송 성공 → 같은 내용으로 나가고, 더 등록되지 않는다
+    axios.post.mockClear();
+    await runPendingRetries();
+    expect(axios.post).toHaveBeenCalledTimes(1);
+    expect(axios.post.mock.calls[0][1]).toMatchObject({ content: '인증번호 9876', messages: [{ to: '01044440001' }] });
+    expect(execs(logId).map(e => e.status)).toEqual(['failed', 'sent']);
+    await runPendingRetries();
+    expect(axios.post).toHaveBeenCalledTimes(1);
+    expect(logs('01044440001').map(l => l.status)).toEqual(['failed', 'failed', 'success']);
+  });
+
+  test('계속 실패해도 최대 시도 횟수에서 멈춘다', async () => {
+    axios.post.mockRejectedValue(new Error('SENS 장애'));
+    const failed = await post('/api/sms/send', { to: '01044440002', content: 'x' });
+    await sleep(100);
+    for (let i = 0; i < 6; i++) await runPendingRetries();
+    expect(execs(failed.body.logId).map(e => e.status)).toEqual(['failed', 'failed', 'failed']);   // maxAttempts: 3
+    expect(axios.post).toHaveBeenCalledTimes(4);   // 원래 1 + 재발송 3
+  });
+});
+
+describe('대량 발송 · 추적 · 템플릿 버전', () => {
+  test('대량 발송: 변수 치환, 수신거부 제외, 열람·클릭 추적', async () => {
+    process.env.TRACKING_ENABLED = 'true';
+    process.env.TRACKING_BASE_URL = 'https://notify.example.com';
+    await post('/api/blocklist', { address: 'bc-optout@test.com', channel: 'EMAIL' });
+
+    const camp = await post('/api/broadcast', { name: '봄 세일', type: 'EMAIL', subject: '{{name}}님 봄 세일', content: '{{name}}님, 봄 세일 안내',
+      html: '<html><body><p>{{name}}님</p><a href="https://shop.example.com/sale">세일 보기</a></body></html>' });
+    const id = camp.body.data.id;
+    const add = await post(`/api/broadcast/${id}/recipients`, { recipients: [
+      { recipient: 'bc-a@test.com', variables: { name: '가나' } },
+      { recipient: 'bc-b@test.com', variables: { name: '다라' } },
+      { recipient: 'bc-optout@test.com', variables: { name: '거부' } },
+    ] });
+    expect(add.status).toBeLessThan(300);
+    expect((await post(`/api/broadcast/${id}/send`, { batchSize: 10, delayMs: 0 })).status).toBeLessThan(300);
+    for (let i = 0; i < 40 && sendMail.mock.calls.length < 2; i++) await sleep(50);
+    await sleep(150);
+
+    const sent = sendMail.mock.calls.map(c => c[0]);
+    expect(sent.map(m => m.to).sort()).toEqual(['bc-a@test.com', 'bc-b@test.com']);   // 수신거부 대상은 빠진다
+    const a = sent.find(m => m.to === 'bc-a@test.com');
+    expect(a.subject).toBe('가나님 봄 세일');
+    expect(a.html).toContain('<p>가나님</p>');
+
+    // 링크는 추적 주소로 바뀌고 열람 픽셀이 붙는다
+    const click = /href="https:\/\/notify\.example\.com(\/track\/click\/[^"]+)"/.exec(a.html);
+    const open = /src="https:\/\/notify\.example\.com(\/track\/open\/[^"]+)"/.exec(a.html);
+    expect(click && open).toBeTruthy();
+    expect(a.html).not.toContain('href="https://shop.example.com/sale"');
+
+    // 수신자가 메일을 열고 링크를 누른다 (인증 없음)
+    expect((await request(app).get(open[1])).status).toBe(200);
+    const redirect = await request(app).get(click[1]);
+    expect(redirect.status).toBe(301);
+    expect(redirect.headers.location).toBe('https://shop.example.com/sale');
+
+    const logId = db.prepare("SELECT id FROM send_logs WHERE recipient = 'bc-a@test.com' ORDER BY id DESC").get().id;
+    const stats = (await get(`/api/tracking/${logId}`)).body.data;
+    expect(JSON.stringify(stats)).toMatch(/"(opens?|open_count|opened|totalOpens)":\s*1|"opened":\s*true/);
+
+    const detail = (await get(`/api/broadcast/${id}`)).body.data;
+    expect(detail).toMatchObject({ status: 'done', success_count: 2 });
+    delete process.env.TRACKING_ENABLED;
+  });
+
+  test('템플릿 버전: 승인하면 현재 버전이 되고, 롤백하면 이전 내용으로 돌아간다', async () => {
+    const created = await post('/api/templates', { name: '버전 관리 대상', type: 'SMS', content: 'v0 내용' });
+    expect(created.body).toMatchObject({ success: true });
+    const tpl = created.body.data.id;
+    const v1 = (await post(`/api/template-versions/${tpl}`, { content: 'v1 내용 {{name}}', changeLog: '첫 개정' })).body.data;
+    await post(`/api/template-versions/version/${v1.id}/submit`, {});
+    expect((await post(`/api/template-versions/version/${v1.id}/approve`, {})).status).toBe(200);
+    expect((await get(`/api/template-versions/${tpl}/current`)).body.data.body).toBe('v1 내용 {{name}}');
+
+    const v2 = (await post(`/api/template-versions/${tpl}`, { content: 'v2 내용', changeLog: '둘째 개정' })).body.data;
+    await post(`/api/template-versions/version/${v2.id}/submit`, {});
+    await post(`/api/template-versions/version/${v2.id}/approve`, {});
+    expect((await get(`/api/template-versions/${tpl}/current`)).body.data.body).toBe('v2 내용');
+    // 실제 발송에 쓰이는 템플릿 본문도 바뀐다
+    expect(db.prepare('SELECT content FROM templates WHERE id = ?').get(tpl).content).toBe('v2 내용');
+
+    expect((await post(`/api/template-versions/${tpl}/rollback/${v1.id}`, {})).status).toBe(200);
+    expect(db.prepare('SELECT content FROM templates WHERE id = ?').get(tpl).content).toBe('v1 내용 {{name}}');
+    const r = await post('/api/sms/send-template', { to: '01012340000', template: tpl, variables: { name: '홍길동' } });
+    expect(r.status).toBe(200);
+    expect(axios.post.mock.calls[0][1].content).toBe('v1 내용 홍길동');
+  });
+});

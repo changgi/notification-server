@@ -14,6 +14,9 @@ let failureWindow = {};   // { 'SMS:sens': [timestamps...] }
  * 실패 이벤트 기록 및 임계치 초과 시 알림 트리거
  */
 async function recordFailure({ type, provider, recipient, errorMsg, logId }) {
+  // 직접 발송 API 의 실패도 재발송 규칙이 볼 수 있게 알린다
+  require('../services/announce').announceFailed({ channel: type, recipient, errorMsg, logId });
+
   const key = `${type}:${provider}`;
   const now = Date.now();
 

@@ -148,6 +148,7 @@ async function trigger(event, recipient, context = {}, tenantId = 'default') {
   db.close();
 
   const fired = [];
+  let queued = 0;
   for (const rule of rules) {
     const parsed = _parseRule(rule);
 
@@ -205,6 +206,7 @@ async function trigger(event, recipient, context = {}, tenantId = 'default') {
       }
     };
 
+    queued++;
     if (rule.delay_sec > 0) {
       setTimeout(dispatchFn, rule.delay_sec * 1000);
     } else {
@@ -212,7 +214,8 @@ async function trigger(event, recipient, context = {}, tenantId = 'default') {
     }
   }
 
-  return { event, recipient, rulesMatched: rules.length, rulesFired: fired.length };
+  // 발송은 이 함수가 돌아간 뒤(지연 설정에 따라)에 일어난다. 결과는 실행 이력(/executions)에서 확인한다.
+  return { event, recipient, rulesMatched: rules.length, rulesQueued: queued, rulesFired: fired.length };
 }
 
 // ── 실행 이력 ─────────────────────────────────────────────────────
@@ -282,7 +285,7 @@ function evalCond(ctx, { key, op, value }) {
     case 'contains': return String(v || '').includes(String(value));
     case 'exists':   return v !== undefined && v !== null && v !== '';
     case 'empty':    return !v;
-    default:         return true;
+    default:         return false;   // 모르는 연산자는 불일치 (오타로 조건이 사라지지 않게)
   }
 }
 

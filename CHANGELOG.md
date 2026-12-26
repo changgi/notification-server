@@ -28,7 +28,12 @@ GitHub 공개 준비. 서버를 실제로 띄우고 테스트·정적 점검 도
 - 대체 발송 체인·플로우·고급 예약·다이제스트·파이프라인·스마트 재시도·옴니채널·GraphQL 발송이 이력을 남기지 않고
   일일 한도에도 잡히지 않던 문제 (`src/services/dispatch.js` 로 통일)
 - 외부 이벤트 파이프라인이 JSON 본문을 읽지 못하던 문제, 플로우에 `end` 단계 추가(참 갈래 뒤에 거짓 갈래가 이어지던 문제)
-- 세그먼트 계산: 비활성 연락처 제외, 모르는 연산자는 불일치로 처리
+- 세그먼트 계산: 비활성 연락처 제외. 조건의 모르는 연산자는 불일치로 처리 (세그먼트·발송 규칙·규칙 DSL·캠페인 빌더)
+- **재발송 규칙이 실행되지 않던 문제**: 직접 발송의 실패를 규칙에 전달하고, 등록된 재발송을 30초마다 실행 (`src/retry/retryRunner.js`)
+- 발송 성공 이벤트에 테넌트·건수를 실어 사용량·아웃바운드 웹훅·분석이 올바른 테넌트로 집계되게 함. 옴니채널 3중 집계 수정
+- `/api/quota/plans` 한도를 직접 발송에도 적용
+- 개인정보 삭제·열람 요청이 주소가 든 모든 표를 처리 (예약 발송 포함, 발송 이력의 제목·본문 삭제, 수신거부 기록은 보존)
+- 템플릿 버전 생성이 `content`·`changeLog` 를 받고 생략 항목은 현재 템플릿에서 채움
 - 없는 대상의 수정·삭제에 성공으로 답하던 경로 27개 → 404. 삭제한 워크스페이스가 계속 조회되던 문제
 
 ### Fixed — 안정성
@@ -84,7 +89,7 @@ GitHub 공개 준비. 서버를 실제로 띄우고 테스트·정적 점검 도
 - 검증 도구: `npm run verify` (= `check` · `lint` · `check:sql` · `check:docs` · `test` · `smoke`)
   - `check:sql` — 코드의 모든 SQL 을 실제 스키마에 대해 준비해 본다 (조건부로 조립되는 쿼리의 없는 컬럼도 잡도록 보강)
   - `check:docs` — 문서·SDK·CLI·관리 화면의 경로와 환경 변수 이름을 실제 코드와 대조한다
-- 테스트 298 → 507 (전부 통과). 실제 스키마를 쓰는 테스트 환경(`tests/helpers/`),
+- 테스트 298 → 517 (전부 통과). 실제 스키마를 쓰는 테스트 환경(`tests/helpers/`),
   전송 계층만 대체하는 `delivery.test.js`, 로컬 SMTP 서버로 실제 전송하는 `smtp.e2e.test.js`,
   테넌트 조회 누출 전수 검사 `tenantLeak.test.js`, `security.test.js`, `ownership.test.js`, `ssrf.test.js`, `jobScheduler.test.js`
 - `GET /` 서버 정보, `GET /api/contacts/groups/:id/members`, `POST /api/contacts/groups/:id/broadcast`

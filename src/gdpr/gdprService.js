@@ -126,44 +126,36 @@ function processDeleteRequest(requestId, processedBy = 'system') {
   const tenantId = req.tenant_id;
   const results  = {};
 
-  // 1) send_logs — 수신자 익명화
-  const logsUpdated = db.prepare(
-    "UPDATE send_logs SET recipient='[DELETED]' WHERE tenant_id=? AND recipient=?"
-  ).run(tenantId, subject).changes;
-  results.logs_anonymized = logsUpdated;
+  // 이 사람의 주소가 들어 있는 표를 스키마에서 찾아 전부 처리한다. (표를 손으로 나열하면 새 기능의 표가 빠진다)
+  //   - 통계에 쓰이는 이력(send_logs 등)은 행을 남기고 주소·내용만 지운다
+  //   - 그 밖의 표는 행을 지운다 (예약된 발송 포함 → 이후 발송도 막힌다)
+  //   - 수신거부 기록은 남긴다: 지우면 같은 사람에게 다시 발송하게 된다 (재발송 방지를 위한 최소 보관)
+  const erase = db.transaction(() => {
+    for (const { table, column } of personTables(db)) {
+      // 여러 명에게 보낸 이메일은 주소가 쉼표로 이어져 저장된다 (a@x,b@y). 그 안에 들어 있는 경우도 찾는다.
+      const match = `tenant_id=? AND (',' || lower(${column}) || ',') LIKE '%,' || lower(?) || ',%'`;
+      let changes;
+      if (table === 'send_logs') {
+        changes = db.prepare(`UPDATE send_logs SET recipient='[DELETED]', subject=NULL, content='[DELETED]' WHERE ${match}`).run(tenantId, subject).changes;
+      } else if (ANONYMIZE.has(table)) {
+        changes = db.prepare(`UPDATE ${table} SET ${column}='[DELETED]' WHERE ${match}`).run(tenantId, subject).changes;
+      } else if (table === 'subscriptions') {
+        changes = db.prepare(`DELETE FROM subscriptions WHERE ${match} AND status='active'`).run(tenantId, subject).changes;
+      } else {
+        changes = db.prepare(`DELETE FROM ${table} WHERE ${match}`).run(tenantId, subject).changes;
+      }
+      if (changes) results[table] = changes;
+    }
+    // 테넌트 컬럼이 없는 하위 표: 대량발송 수신자 (소속 캠페인의 테넌트로 한정)
+    const br = db.prepare(`DELETE FROM broadcast_recipients WHERE lower(recipient)=lower(?) AND campaign_id IN (SELECT id FROM broadcast_campaigns WHERE tenant_id=?)`).run(subject, tenantId).changes;
+    if (br) results.broadcast_recipients = br;
+  });
+  erase();
 
-  // 2) subscriptions 삭제
-  const subDeleted = db.prepare(
-    'DELETE FROM subscriptions WHERE tenant_id=? AND address=?'
-  ).run(tenantId, subject).changes;
-  results.subscriptions_deleted = subDeleted;
-
-  // 3) contacts 삭제
-  const contactsDeleted = db.prepare(
-    'DELETE FROM contacts WHERE tenant_id=? AND address=?'
-  ).run(tenantId, subject).changes;
-  results.contacts_deleted = contactsDeleted;
-
-  // 4) nc_notifications 삭제
-  const notifDeleted = db.prepare(
-    'DELETE FROM nc_notifications WHERE tenant_id=? AND recipient=?'
-  ).run(tenantId, subject).changes;
-  results.notifications_deleted = notifDeleted;
-
-  // 5) delivery_reports 익명화
-  const drUpdated = db.prepare(
-    "UPDATE delivery_reports SET recipient='[DELETED]' WHERE tenant_id=? AND recipient=?"
-  ).run(tenantId, subject).changes;
-  results.delivery_reports_anonymized = drUpdated;
-
-  // 6) personalization_profiles 삭제
-  const profDeleted = db.prepare(
-    'DELETE FROM personalization_profiles WHERE tenant_id=? AND identifier=?'
-  ).run(tenantId, subject).changes;
-  results.profiles_deleted = profDeleted;
-
-  // 7) gdpr_consents 삭제
-  db.prepare('DELETE FROM gdpr_consents WHERE tenant_id=? AND subject=?').run(tenantId, subject);
+  // 이전 버전과 같은 이름의 요약 항목
+  results.logs_anonymized = results.send_logs || 0;
+  results.contacts_deleted = results.contacts || 0;
+  results.subscriptions_deleted = results.subscriptions || 0;
 
   // 요청 완료
   db.prepare(`
@@ -178,6 +170,23 @@ function processDeleteRequest(requestId, processedBy = 'system') {
   db.close();
   logger.info('[GDPR] 삭제 처리 완료', { requestId, subject, results });
   return { ...updated, results };
+}
+
+// ── 개인 데이터가 있는 표 찾기 ─────────────────────────────────────
+const PERSON_COLUMNS = ['recipient', 'address', 'identifier'];
+const KEEP = new Set(['blocklist', 'gdpr_requests', 'gdpr_audit_trail']);          // 수신거부 목록, 처리 기록은 남긴다
+const ANONYMIZE = new Set(['send_logs', 'delivery_reports', 'analytics_events']);  // 행은 남기고 주소만 지운다
+function personTables(db) {
+  const out = [];
+  const tables = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE 'search_%'").all();
+  for (const { name } of tables) {
+    if (KEEP.has(name)) continue;
+    const cols = db.prepare(`SELECT name FROM pragma_table_xinfo('${name}') WHERE hidden=0`).all().map(c => c.name);
+    if (!cols.includes('tenant_id')) continue;
+    const column = name === 'gdpr_consents' ? 'subject' : PERSON_COLUMNS.find(c => cols.includes(c));
+    if (column) out.push({ table: name, column });
+  }
+  return out;
 }
 
 /**
@@ -195,18 +204,26 @@ function processAccessRequest(requestId, processedBy = 'system') {
     subject,
     exportedAt: new Date().toISOString(),
     sendLogs: db.prepare(
-      'SELECT id,type AS channel,status,created_at FROM send_logs WHERE tenant_id=? AND recipient=? LIMIT 1000'
+      'SELECT id,type AS channel,subject,status,created_at FROM send_logs WHERE tenant_id=? AND lower(recipient)=lower(?) LIMIT 1000'
     ).all(tenantId, subject),
     subscriptions: db.prepare(
-      'SELECT channel,category,status,opt_in_at,opt_out_at FROM subscriptions WHERE tenant_id=? AND address=?'
+      'SELECT channel,category,status,opt_in_at,opt_out_at FROM subscriptions WHERE tenant_id=? AND lower(address)=lower(?)'
     ).all(tenantId, subject),
     contacts: db.prepare(
-      'SELECT name,channel,address FROM contacts WHERE tenant_id=? AND address=?'
+      'SELECT name,channel,address,variables FROM contacts WHERE tenant_id=? AND lower(address)=lower(?)'
     ).all(tenantId, subject),
     consents: db.prepare(
-      'SELECT purpose,granted,granted_at,revoked_at FROM gdpr_consents WHERE tenant_id=? AND subject=?'
+      'SELECT purpose,granted,granted_at,revoked_at FROM gdpr_consents WHERE tenant_id=? AND lower(subject)=lower(?)'
     ).all(tenantId, subject),
+    // 그 밖에 이 사람의 주소가 들어 있는 모든 표 (표마다 최대 500행)
+    other: {},
   };
+  const listed = new Set(['send_logs', 'subscriptions', 'contacts', 'gdpr_consents']);
+  for (const { table, column } of personTables(db)) {
+    if (listed.has(table)) continue;
+    const rows = db.prepare(`SELECT * FROM ${table} WHERE tenant_id=? AND lower(${column})=lower(?) LIMIT 500`).all(tenantId, subject);
+    if (rows.length) data.other[table] = rows;
+  }
 
   db.prepare(`
     UPDATE gdpr_requests SET status='completed', completed_at=CURRENT_TIMESTAMP,
