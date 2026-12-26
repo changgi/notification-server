@@ -6,6 +6,8 @@
 // 운영자에게 보내는 시스템 메일(장애 알림, 정기 리포트)은 { system: true } 로 건너뛴다.
 'use strict';
 const { isBlocked } = require('../blocklist/blocklistService');
+const { currentTenantId } = require('../tenant/tenantContext');
+const subscriptions = () => require('../subscription/subscriptionService');
 
 class RecipientBlockedError extends Error {
   constructor(blocked) {
@@ -24,8 +26,15 @@ const asList = (v) => (v == null ? [] : (Array.isArray(v) ? v : String(v).split(
  * @param {...(string|string[])} recipients
  */
 function assertNotBlocked(channel, ...recipients) {
-  const blocked = recipients.flatMap(asList).filter(addr => isBlocked(addr, channel));
+  // 수신거부는 두 곳에 기록된다: 관리자가 넣는 수신거부 목록(blocklist)과,
+  // 수신자가 직접 누른 수신거부 링크·반송·스팸 신고(subscriptions). 둘 중 하나라도 해당하면 보내지 않는다.
+  const blocked = recipients.flatMap(asList).filter(addr => isOptedOut(addr, channel));
   if (blocked.length) throw new RecipientBlockedError(blocked);
 }
 
-module.exports = { assertNotBlocked, RecipientBlockedError };
+/** 이 주소·채널로 보내면 안 되는가 (수신거부 목록 또는 수신자 본인의 거부·반송·스팸 신고) */
+function isOptedOut(address, channel) {
+  return isBlocked(address, channel) || subscriptions().isOptedOut(address, channel, currentTenantId());
+}
+
+module.exports = { assertNotBlocked, isOptedOut, RecipientBlockedError };

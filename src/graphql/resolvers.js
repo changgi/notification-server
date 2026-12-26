@@ -155,8 +155,8 @@ const resolvers = {
   // ── Mutation ───────────────────────────────────────────────────
   async sendEmail({ to, subject, html, tenantId = 'default' }) {
     try {
-      await emailS().sendEmail({ to, subject, html });
-      return { success: true, messageId: `gql_${Date.now()}` };
+      const r = await require('../services/dispatch').send({ channel: 'EMAIL', to, subject, html });
+      return { success: true, messageId: r.messageId || `log_${r.logId}` };
     } catch (e) {
       return { success: false, message: e.message };
     }
@@ -164,7 +164,7 @@ const resolvers = {
 
   async sendSms({ to, content, tenantId = 'default' }) {
     try {
-      const r = await smsS().sendSms({ to, content });
+      const r = await require('../services/dispatch').send({ channel: 'SMS', to, content });
       return { success: true, messageId: r?.requestId };
     } catch (e) {
       return { success: false, message: e.message };

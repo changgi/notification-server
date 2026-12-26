@@ -250,6 +250,12 @@ async function _runFlow(flow, runId, recipient, context, sendFn) {
         runLog.push(logEntry);
         currentOrder = next;
 
+      } else if (step.step_type === 'end') {
+        // 갈래의 끝. 없으면 참 갈래를 마친 뒤 그대로 거짓 갈래의 단계로 이어진다.
+        logEntry.action = '종료';
+        runLog.push(logEntry);
+        currentOrder = null;
+
       } else {
         currentOrder++;
       }

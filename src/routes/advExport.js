@@ -56,9 +56,10 @@ const {
   collectMetrics, getHistory, getLiveMetrics,
   getCurrentMetrics, getSystemAlerts, resolveAlert, THRESHOLDS,
 } = require('../sysmonitor/sysMonitorService');
-const { requireApiKey: req2Auth } = require('../auth/apiKeyAuth');
+const { requireApiKey: req2Auth, requireOperator: req2Operator } = require('../auth/apiKeyAuth');
 
 router2.use(req2Auth('admin'));
+router2.use(req2Operator);   // 서버 전체의 CPU·메모리·경보는 운영자만 본다
 
 router2.get('/current',    (req, res) => res.json({ success: true, data: getCurrentMetrics() }));
 router2.get('/live',       (req, res) => res.json({ success: true, data: getLiveMetrics() }));

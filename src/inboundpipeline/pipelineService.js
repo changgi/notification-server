@@ -172,16 +172,16 @@ async function processIncoming(slug, payload, headers = {}, rawBody = '') {
 async function _executeAction(action, { payload, eventType, tenantId }) {
   switch (action.type) {
     case 'send_email': {
-      const emailSvc = require('../services/emailService');
       const { to, subject, template } = action.params || {};
       const body = template ? _renderTemplate(template, payload) : JSON.stringify(payload);
-      return await emailSvc.sendEmail({ to: to || payload.email || payload.customer?.email, subject: subject || eventType, html: body });
+      return await require('../services/dispatch').send({
+        channel: 'EMAIL', tenantId, to: to || payload.email || payload.customer?.email, subject: subject || eventType, html: body,
+      });
     }
     case 'send_sms': {
-      const smsSvc = require('../services/smsService');
       const { to, template } = action.params || {};
       const content = template ? _renderTemplate(template, payload) : eventType;
-      return await smsSvc.sendSms({ to: to || payload.phone, content });
+      return await require('../services/dispatch').send({ channel: 'SMS', tenantId, to: to || payload.phone, content });
     }
     case 'trigger_flow': {
       const flowSvc = require('../flow/flowService');

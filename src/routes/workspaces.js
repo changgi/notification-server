@@ -9,9 +9,11 @@ const {
   inviteMember, acceptInvitation,
   getUsage, getStats,
 } = require('../workspace/workspaceService');
-const { requireApiKey } = require('../auth/apiKeyAuth');
+const { requireApiKey, requireOperator } = require('../auth/apiKeyAuth');
 
 router.use(requireApiKey('admin'));
+// 워크스페이스 표에는 테넌트 구분이 없다(서버 전체가 공유). 멤버·초대 토큰까지 담고 있으므로 운영자 키만 다룬다.
+router.use(requireOperator);
 
 /** GET /api/workspaces/stats */
 router.get('/stats', (req, res) => {

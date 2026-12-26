@@ -7,9 +7,10 @@ const {
   listPlugins, getPlugin, registerPlugin, loadPlugin, unloadPlugin,
   setPluginActive, getPluginLogs, createSamplePlugin,
 } = require('../plugin/pluginManager');
-const { requireApiKey } = require('../auth/apiKeyAuth');
+const { requireApiKey, requireOperator } = require('../auth/apiKeyAuth');
 
 router.use(requireApiKey('admin'));
+router.use(requireOperator);   // 플러그인은 서버 프로세스 안에서 코드를 실행한다. 테넌트 키로는 다룰 수 없다.
 
 /** GET /api/plugins — 플러그인 목록 */
 router.get('/', (req, res) => {

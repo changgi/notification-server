@@ -7,8 +7,7 @@ const {
   listSchedules, getSchedule, createSchedule, updateSchedule, deleteSchedule,
   pauseSchedule, resumeSchedule, executeSchedule, listRuns, getStats,
 } = require('../advschedule/advScheduleService');
-const { sendEmail } = require('../services/emailService');
-const { sendSms }   = require('../services/smsService');
+const { send } = require('../services/dispatch');
 const { requireApiKey } = require('../auth/apiKeyAuth');
 
 router.use(requireApiKey('admin'));
@@ -89,8 +88,7 @@ router.post('/:id/run', async (req, res) => {
       async ({ schedule, recipient }) => {
         const ch = (schedule.channel || 'EMAIL').toUpperCase();
         const body = schedule.content || '테스트 발송';
-        if (ch === 'SMS')   return await sendSms({ to: recipient, content: body });
-        return await sendEmail({ to: recipient, subject: schedule.subject || '알림', html: body });
+        return await send({ channel: ch, to: recipient, subject: schedule.subject || '알림', content: ch === 'SMS' ? body : undefined, html: ch === 'SMS' ? undefined : body });
       }
     );
     res.json({ success: true, data: result });

@@ -98,19 +98,26 @@ function ownsResource(req) {
   if (!rule) return true;
 
   const tenantId = req.tenantId || 'default';
-  const segments = path.slice(rule.prefix.length + 1).split('/').slice(0, rule.count);
+  const rest = path.slice(rule.prefix.length + 1).split('/').filter(Boolean);
+  const segments = rest.slice(0, rule.count);
+  // 수정·삭제가 "접두사/번호" 꼴로 정확히 한 자원을 가리키는데 그런 행이 없으면, 핸들러까지 가지 않고 404.
+  // (많은 서비스가 없는 번호의 삭제에도 "삭제됨"이라고 답했다)
+  const mustExist = ['PUT', 'PATCH', 'DELETE'].includes(req.method) && rule.count === 1 && rest.length === 1;
+  let found = false;
   for (const raw of segments) {
     let segment;
     try { segment = decodeURIComponent(raw); } catch { segment = raw; }
     if (!segment) continue;
     for (const value of candidates(segment)) {
       const row = rule.stmt.get(value);
+      if (row) found = true;
       if (row && (row.tenant_id || 'default') !== tenantId) {
         logger.warn('다른 테넌트 자원 접근 차단', { path, tenantId, table: rule.table });
         return false;
       }
     }
   }
+  if (mustExist && !found) return false;
   return true;
 }
 

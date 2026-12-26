@@ -81,7 +81,7 @@ router.delete('/:id', (req, res) => {
     deleteTenant(req.params.id);
     res.json({ success: true, message: '테넌트가 비활성화되었습니다' });
   } catch (err) {
-    res.status(400).json({ success: false, message: err.message });
+    res.status(/없음/.test(err.message) ? 404 : 400).json({ success: false, message: err.message });
   }
 });
 

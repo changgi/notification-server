@@ -105,9 +105,21 @@ class PluginContext {
   }
 }
 
+// 플러그인 파일은 프로젝트의 plugins/ 디렉터리 안에 있는 .js 만 허용한다.
+// (등록 API 로 서버의 임의 파일을 require 하게 만들 수 없도록)
+const PLUGIN_DIR = path.resolve(__dirname, '../../plugins');
+function resolvePluginEntry(entryPoint) {
+  const full = path.resolve(path.join(__dirname, '../../'), String(entryPoint));
+  if (!full.startsWith(PLUGIN_DIR + path.sep) || path.extname(full) !== '.js') {
+    throw new Error('플러그인 파일은 plugins/ 디렉터리 안의 .js 파일이어야 합니다');
+  }
+  return full;
+}
+
 // ── 플러그인 등록 (DB에 메타데이터 저장) ─────────────────────────
 function registerPlugin({ pluginId, name, version = '1.0.0', description, author, entryPoint, config = {} }) {
   if (!pluginId || !name || !entryPoint) throw new Error('pluginId, name, entryPoint 필수');
+  resolvePluginEntry(entryPoint);   // plugins/ 밖의 파일은 등록 단계에서 거절
   const db = getDb();
   db.prepare(`
     INSERT INTO plugins(plugin_id,name,version,description,author,entry_point,config)
@@ -129,9 +141,7 @@ function loadPlugin(pluginId, app) {
 
   if (!plugin) throw new Error(`플러그인 '${pluginId}' 없음 또는 비활성`);
 
-  const entryPath = path.isAbsolute(plugin.entry_point)
-    ? plugin.entry_point
-    : path.join(__dirname, '../../', plugin.entry_point);
+  const entryPath = resolvePluginEntry(plugin.entry_point);
 
   if (!fs.existsSync(entryPath)) throw new Error(`플러그인 파일 없음: ${entryPath}`);
 

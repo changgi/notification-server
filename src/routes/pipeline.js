@@ -15,10 +15,16 @@ const { requireApiKey } = require('../auth/apiKeyAuth');
  * 외부 서비스(Stripe, Shopify, GitHub 등) → 내부 파이프라인
  */
 router.post('/in/:slug', express.raw({ type: '*/*', limit: '1mb' }), async (req, res) => {
-  const rawBody = req.body?.toString?.() || '';
-  let payload;
-  try { payload = JSON.parse(rawBody); }
-  catch { payload = { raw: rawBody }; }
+  // Content-Type 이 JSON 이면 앞단의 express.json() 이 이미 객체로 바꿔 놓는다. (그대로 toString 하면 "[object Object]")
+  // 서명 검증에는 받은 그대로의 바이트가 필요하므로 원문(req.rawBody)을 쓴다.
+  let payload, rawBody;
+  if (Buffer.isBuffer(req.body)) {
+    rawBody = req.body.toString();
+    try { payload = JSON.parse(rawBody); } catch { payload = { raw: rawBody }; }
+  } else {
+    payload = req.body && typeof req.body === 'object' ? req.body : {};
+    rawBody = req.rawBody ? req.rawBody.toString() : JSON.stringify(payload);
+  }
 
   const result = await processIncoming(req.params.slug, payload, req.headers, rawBody);
   if (result.status === 'not_found')     return res.status(404).json({ error: 'endpoint not found' });

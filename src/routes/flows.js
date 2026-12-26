@@ -7,8 +7,7 @@ const {
   listFlows, getFlow, createFlow, updateFlow, deleteFlow,
   startFlow, listRuns, getRun, stopRun, getFlowStats,
 } = require('../flow/flowService');
-const { sendSms }   = require('../services/smsService');
-const { sendEmail } = require('../services/emailService');
+const { send } = require('../services/dispatch');
 const { render }    = require('../personalization/personalizationService');
 const { requireApiKey } = require('../auth/apiKeyAuth');
 
@@ -96,12 +95,7 @@ router.post('/:id/start', async (req, res) => {
         const body = step.body ? render(step.body, { ...ctx, recipient: recip }) : '';
         const subj = step.subject ? render(step.subject, ctx) : '알림';
 
-        if (ch === 'SMS') {
-          return await sendSms({ to: recip, content: body });
-        } else if (ch === 'EMAIL') {
-          return await sendEmail({ to: recip, subject: subj, html: body });
-        }
-        throw new Error(`지원하지 않는 채널: ${ch}`);
+        return await send({ channel: ch, to: recip, subject: subj, content: ch === 'SMS' ? body : undefined, html: ch === 'EMAIL' ? body : undefined, tenantId: req.tenantId });
       }
     );
     res.status(202).json({ success: true, data: run });

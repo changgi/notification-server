@@ -212,8 +212,7 @@ ${footer}
 
   // 발송
   try {
-    const emailSvc = require('../services/emailService');
-    await emailSvc.sendEmail({ to: recipient, subject, html });
+    await require('../services/dispatch').send({ channel: 'EMAIL', to: recipient, subject, html, tenantId });
     _updateRun(runId, 'sent');
     logger.info('[Digest] 발송 완료', { configId, recipient, items: items.length });
     return { sent: true, itemCount: items.length, runId };

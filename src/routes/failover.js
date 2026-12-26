@@ -7,8 +7,7 @@ const {
   listChains, getChain, createChain, updateChain, deleteChain,
   executeChain, listExecutions, getChainStats,
 } = require('../failover/failoverService');
-const { sendSms }   = require('../services/smsService');
-const { sendEmail } = require('../services/emailService');
+const { send } = require('../services/dispatch');
 const { requireApiKey } = require('../auth/apiKeyAuth');
 
 router.use(requireApiKey('admin'));
@@ -74,16 +73,12 @@ router.post('/:id/execute', async (req, res) => {
       req.tenantId,
       async (step, message) => {
         const ch = step.channel?.toUpperCase();
-        if (ch === 'SMS') {
-          return await sendSms({ to: message.recipient, content: message.content || message.body || '' });
-        } else if (ch === 'EMAIL') {
-          return await sendEmail({
-            to     : message.recipient,
-            subject: message.subject || '알림',
-            html   : message.html || message.content || message.body || '',
-          });
-        }
-        throw new Error(`지원하지 않는 채널: ${ch}`);
+        // 직접 발송과 같은 규칙(수신거부·일일 한도·발송 이력)으로 보낸다
+        return await send({
+          channel: ch, to: message.recipient, subject: message.subject || '알림',
+          content: ch === 'SMS' ? (message.content || message.body || '') : undefined,
+          html   : ch === 'EMAIL' ? (message.html || message.content || message.body || '') : undefined,
+        });
       }
     );
     res.json({ success: true, data: result });

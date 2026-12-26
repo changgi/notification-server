@@ -5,6 +5,7 @@
 'use strict';
 const { logRepo } = require('../db/repository');
 const { checkSend } = require('../middlewares/sendGuard');
+const { runAsTenant } = require('../tenant/tenantContext');
 
 /**
  * @param {object} m
@@ -16,7 +17,10 @@ const { checkSend } = require('../middlewares/sendGuard');
  * @param {string} [m.provider]  이메일 발송 수단 (기본 smtp)
  * @returns {Promise<{ ok: boolean, logId?: number, skipped?: boolean, error?: string }>}
  */
-async function dispatch({ channel, to, subject, content, html, provider }) {
+async function dispatch({ channel, to, subject, content, html, provider, tenantId }) {
+  // 요청 밖(예약 실행, 외부에서 들어온 웹훅 등)에서는 어느 테넌트의 발송인지 명시해야 한다
+  if (tenantId) return runAsTenant(tenantId, () => dispatch({ channel, to, subject, content, html, provider }));
+
   const ch = String(channel || '').toUpperCase();
   if (ch !== 'EMAIL' && ch !== 'SMS') return { ok: false, error: `지원하지 않는 채널: ${channel}` };
   if (!to) return { ok: false, error: '수신자 없음' };
@@ -34,11 +38,26 @@ async function dispatch({ channel, to, subject, content, html, provider }) {
       ? await require('./smsService').sendSms({ to, content: content || '' })
       : await require('./emailService').sendEmail({ to, subject, html, text: content, provider: emailProvider });
     logRepo.updateResult(logId, { status: 'success', requestId: result && result.requestId, messageId: result && result.messageId });
-    return { ok: true, logId };
+    return { ok: true, logId, result };
   } catch (err) {
     logRepo.updateResult(logId, { status: 'failed', errorMsg: err.message });
     return { ok: false, logId, error: err.message };
   }
 }
 
-module.exports = { dispatch };
+/**
+ * dispatch 와 같지만 실패하면 예외를 던지고, 성공하면 발송사 응답(+ logId)을 돌려준다.
+ * 단계별 성공·실패를 예외로 구분하는 자동화(대체 발송 체인, 플로우, 재시도 등)에서 쓴다.
+ */
+async function send(message) {
+  const r = await dispatch(message);
+  if (!r.ok) {
+    const err = new Error(r.error || '발송 실패');
+    if (r.skipped) err.code = 'SEND_BLOCKED';
+    err.logId = r.logId;
+    throw err;
+  }
+  return { ...(r.result || {}), logId: r.logId };
+}
+
+module.exports = { dispatch, send };

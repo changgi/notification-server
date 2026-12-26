@@ -4,7 +4,7 @@
 //   2) 테넌트의 일간 발송 한도를 넘기지 않는다.
 // 브로드캐스트·예약 발송은 각자의 실행 경로에서 같은 검사를 한다.
 'use strict';
-const { isBlocked } = require('../blocklist/blocklistService');
+const { isOptedOut } = require('../services/optOutGate');
 const { checkDailyLimit } = require('../tenant/tenantService');
 const { currentTenantId } = require('../tenant/tenantContext');
 const logger = require('../utils/logger');
@@ -19,15 +19,15 @@ const asList = (v) => (v == null ? [] : (Array.isArray(v) ? v : String(v).split(
 function checkSend(channel, recipients) {
   const list = asList(recipients);
   const blockChannel = channel === 'EMAIL' ? 'EMAIL' : 'SMS';   // 수신거부 목록은 문자 계열을 SMS 로 관리
-  const blocked = list.filter(addr => isBlocked(addr, blockChannel));
+  const blocked = list.filter(addr => isOptedOut(addr, blockChannel));
   if (blocked.length) {
     logger.warn('수신거부 대상 발송 차단', { channel, count: blocked.length });
-    return { status: 403, body: { success: false, errorCode: 'BLOCKED_RECIPIENT', message: '수신거부 처리된 수신자가 포함되어 있습니다', blocked } };
+    return { status: 403, body: { success: false, code: 'BLOCKED_RECIPIENT', errorCode: 'BLOCKED_RECIPIENT', message: '수신거부 처리된 수신자가 포함되어 있습니다', blocked } };
   }
   try {
     checkDailyLimit(currentTenantId(), channel, list.length || 1);
   } catch (err) {
-    return { status: 429, body: { success: false, errorCode: 'QUOTA_EXCEEDED', message: err.message } };
+    return { status: 429, body: { success: false, code: 'QUOTA_EXCEEDED', errorCode: 'QUOTA_EXCEEDED', message: err.message } };
   }
   return null;
 }

@@ -125,7 +125,8 @@ function updateTenant(id, updates) {
 
 function deleteTenant(id) {
   if (id === 'default') throw new Error('기본 테넌트는 삭제할 수 없습니다');
-  db.prepare(`UPDATE tenants SET is_active = 0, updated_at = datetime('now','localtime') WHERE id = ?`).run(id);
+  const r = db.prepare(`UPDATE tenants SET is_active = 0, updated_at = datetime('now','localtime') WHERE id = ?`).run(id);
+  if (!r.changes) throw new Error('테넌트 없음');
   logger.info('[Tenant] 테넌트 비활성화', { id });
 }
 

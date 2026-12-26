@@ -165,6 +165,8 @@ function unsubscribe({ tenantId = 'default', address, channel, category = 'all',
     sub = db.prepare(
       'SELECT * FROM subscriptions WHERE tenant_id=? AND address=? AND channel=? AND category=?'
     ).get(tenantId, address, channel?.toUpperCase() || 'EMAIL', category);
+    // 구독한 적 없는 주소의 수신거부도 반드시 기록한다. (기록이 없다는 이유로 거부 의사를 버리지 않는다)
+    if (!sub && address) sub = _createOptOutRow(db, tenantId, address, channel?.toUpperCase() || 'EMAIL', category);
   }
   if (!sub) { db.close(); return null; }
   const now = new Date().toISOString();
@@ -177,12 +179,43 @@ function unsubscribe({ tenantId = 'default', address, channel, category = 'all',
   return updated;
 }
 
+// 구독 기록이 없는 주소에 수신거부·반송·스팸 신고가 들어왔을 때 만드는 행
+function _createOptOutRow(db, tenantId, address, channel, category = 'all') {
+  if (!address) return null;
+  const id = db.prepare(`
+    INSERT INTO subscriptions(tenant_id,address,channel,category,status,opt_in_source,token)
+    VALUES(?,?,?,?,?,?,?)
+  `).run(tenantId, address, channel, category, 'active', 'opt_out', crypto.randomBytes(24).toString('hex')).lastInsertRowid;
+  return db.prepare('SELECT * FROM subscriptions WHERE id=?').get(id);
+}
+
+/**
+ * 이 주소로 보내면 안 되는가 — 전체 수신거부(category='all')했거나 반송·스팸 신고된 주소.
+ * 발송 직전 관문(optOutGate)이 수신거부 목록(blocklist)과 함께 확인한다.
+ * 특정 분류만 거부한 경우(category 가 'all' 이 아님)는 여기서 막지 않는다.
+ */
+function isOptedOut(address, channel, tenantId = 'default') {
+  if (!address) return false;
+  const raw = String(address).trim();
+  const db = getDb();
+  const row = db.prepare(`
+    SELECT 1 FROM subscriptions
+    WHERE tenant_id=? AND channel=?
+      AND (lower(address) = ? OR replace(replace(replace(replace(address,'-',''),' ',''),'(',''),')','') = ?)
+      AND ((status='unsubscribed' AND category='all') OR status IN ('bounced','complained'))
+    LIMIT 1
+  `).get(tenantId, String(channel).toUpperCase(), raw.toLowerCase(), raw.replace(/[-\s()]/g, ''));   // 전화번호는 하이픈·공백 표기가 달라도 같은 번호
+  db.close();
+  return !!row;
+}
+
 function markBounce(address, channel = 'EMAIL', reason, tenantId = 'default') {
   const db  = getDb();
   const now = new Date().toISOString();
   const sub = db.prepare(
     'SELECT * FROM subscriptions WHERE tenant_id=? AND address=? AND channel=?'
-  ).get(tenantId, address, channel.toUpperCase());
+  ).get(tenantId, address, channel.toUpperCase())
+    || _createOptOutRow(db, tenantId, address, channel.toUpperCase(), 'all');   // 구독 기록이 없어도 반송·신고는 남긴다
   if (!sub) { db.close(); return null; }
   db.prepare(`UPDATE subscriptions SET status='bounced', updated_at=? WHERE id=?`).run(now, sub.id);
   _addEvent(db, sub.id, 'bounce', reason);
@@ -195,7 +228,8 @@ function markComplaint(address, channel = 'EMAIL', reason, tenantId = 'default')
   const now = new Date().toISOString();
   const sub = db.prepare(
     'SELECT * FROM subscriptions WHERE tenant_id=? AND address=? AND channel=?'
-  ).get(tenantId, address, channel.toUpperCase());
+  ).get(tenantId, address, channel.toUpperCase())
+    || _createOptOutRow(db, tenantId, address, channel.toUpperCase(), 'all');   // 구독 기록이 없어도 반송·신고는 남긴다
   if (!sub) { db.close(); return null; }
   db.prepare(`UPDATE subscriptions SET status='complained', updated_at=? WHERE id=?`).run(now, sub.id);
   _addEvent(db, sub.id, 'complaint', reason);
@@ -274,6 +308,6 @@ module.exports = {
   initSubscriptionTables,
   listSubscriptions, getSubscription, getByToken, getSubscriptionStats,
   subscribe, unsubscribe, markBounce, markComplaint,
-  isSubscribed, filterSubscribed,
+  isSubscribed, isOptedOut, filterSubscribed,
   listEvents, importSubscriptionsCsv,
 };

@@ -228,7 +228,11 @@ try { initQuotaTables(); } catch (err) { logger.warn('[Init] initQuotaTables 실
 try { initRetryRuleTables(); } catch (err) { logger.warn('[Init] initRetryRuleTables 실패', { error: err.message }); }
 
 // ── 미들웨어
-app.use(express.json({ limit: '10mb' }));
+app.use(express.json({
+  limit: '10mb',
+  // 외부에서 들어오는 웹훅은 서명 검증에 받은 그대로의 바이트가 필요하다
+  verify: (req, res, buf) => { if (/^\/api\/(pipeline\/in|webhooks)\//.test(req.originalUrl || '')) req.rawBody = buf; },
+}));
 app.use(express.urlencoded({ extended: true }));
 // 접근 로그. ?api_key=... (SSE 처럼 헤더를 못 쓰는 경우)가 로그에 남지 않게 가린다.
 morgan.token('safe-url', (req) => (req.originalUrl || req.url).replace(/([?&]api_key=)[^&]*/gi, '$1***'));

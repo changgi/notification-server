@@ -160,7 +160,7 @@ function computeSegment(segmentId) {
 
   // contacts 테이블에서 조건 평가
   const allContacts = db.prepare(
-    'SELECT address, channel, name, variables FROM contacts WHERE tenant_id=?'
+    'SELECT address, channel, name, variables FROM contacts WHERE tenant_id=? AND is_active=1'
   ).all(seg.tenant_id);
 
   const matched = allContacts.filter(c => {
@@ -248,7 +248,7 @@ function evalCondition(ctx, { field, op, value }) {
     case 'starts':   return String(v ?? '').startsWith(String(value));
     case 'exists':   return v !== undefined && v !== null && v !== '';
     case 'empty':    return !v;
-    default:         return true;
+    default:         return false;   // 모르는 연산자는 '전원 일치'가 아니라 불일치로 본다 (오타 하나로 전체 발송되지 않게)
   }
 }
 

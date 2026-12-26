@@ -114,10 +114,10 @@ async function send({
       // 3) 발송
       let result;
       if (ch === 'SMS') {
-        result = await smsS().sendSms({ to: recipient, content: rendered });
+        result = await require('../services/dispatch').send({ channel: 'SMS', to: recipient, content: rendered, tenantId });
         entry.provider = 'sens';
       } else if (ch === 'EMAIL') {
-        result = await emailS().sendEmail({ to: recipient, subject: rendSubj || '알림', html: rendered });
+        result = await require('../services/dispatch').send({ channel: 'EMAIL', to: recipient, subject: rendSubj || '알림', html: rendered, tenantId });
         entry.provider = 'smtp';
       } else if (ch === 'KAKAO') {
         // 카카오: 텍스트만

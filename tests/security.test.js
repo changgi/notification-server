@@ -283,3 +283,51 @@ describe('입력 처리', () => {
     expect(after).toBe(before);
   });
 });
+
+describe('서버 전체에 걸친 기능은 운영자 키만 쓸 수 있다', () => {
+  let tenantKey;
+  beforeAll(async () => {
+    const t = (await request(app).post('/api/tenants').set(MASTER).send({ name: 'ops-check' })).body.data.id;
+    tenantKey = (await request(app).post('/api/keys').set(MASTER).set('X-Tenant-ID', t).send({ name: 'k', scopes: ['all'] })).body.data.key;
+  });
+  const asTenant = (method, url, body) => request(app)[method](url).set({ Authorization: `Bearer ${tenantKey}` }).send(body);
+
+  test.each([
+    ['get', '/api/workspaces'], ['post', '/api/workspaces'], ['get', '/api/plugins'], ['post', '/api/plugins/register'],
+    ['post', '/api/plugins/sample'], ['get', '/api/sys-monitor/current'], ['get', '/api/sys-monitor/alerts'], ['get', '/api/webhooks'], ['get', '/api/tenants'],
+  ])('테넌트 키: %s %s → 403', async (method, url) => {
+    expect((await asTenant(method, url, { name: 'x', pluginId: 'p', entryPoint: 'plugins/x.js' })).status).toBe(403);
+  });
+
+  test('운영자 키로는 접근된다', async () => {
+    for (const url of ['/api/workspaces', '/api/plugins', '/api/sys-monitor/current', '/api/webhooks']) {
+      expect({ url, status: (await request(app).get(url).set(MASTER)).status }).toEqual({ url, status: 200 });
+    }
+  });
+
+  test('플러그인 등록: plugins/ 밖의 파일이나 .js 가 아닌 파일은 거절한다', async () => {
+    const reg = (entryPoint) => request(app).post('/api/plugins/register').set(MASTER).send({ pluginId: 'evil', name: 'evil', entryPoint });
+    for (const bad of ['/etc/passwd', '../../../../tmp/x.js', 'plugins/../src/index.js', 'uploads/attachment.js', 'plugins/readme.txt', '/tmp/x.js', 'plugins']) {
+      const r = await reg(bad);
+      expect({ bad, status: r.status }).toEqual({ bad, status: 400 });
+    }
+    expect((await reg('plugins/my-plugin.js')).status).toBe(201);
+  });
+});
+
+describe('없는 대상의 수정·삭제는 성공이라고 답하지 않는다', () => {
+  test.each(['/api/ab/424242', '/api/segments/424242', '/api/contacts/424242', '/api/flows/424242', '/api/forms/no-such-form',
+    '/api/dsl/rules/no-such-rule', '/api/calendar/no-such-entry', '/api/outbound-webhooks/424242', '/api/tenants/no-such-tenant', '/api/workspaces/ws_none'])(
+    'DELETE %s → 404', async (url) => {
+      expect((await request(app).delete(url).set(MASTER)).status).toBe(404);
+    });
+
+  test('워크스페이스: 삭제하면 조회·목록에서 사라지고, 다시 삭제하면 404', async () => {
+    const ws = (await request(app).post('/api/workspaces').set(MASTER).send({ name: '삭제 대상' })).body.data.workspace_id;
+    expect((await request(app).get(`/api/workspaces/${ws}`).set(MASTER)).status).toBe(200);
+    expect((await request(app).delete(`/api/workspaces/${ws}`).set(MASTER)).status).toBe(200);
+    expect((await request(app).get(`/api/workspaces/${ws}`).set(MASTER)).status).toBe(404);
+    expect(JSON.stringify((await request(app).get('/api/workspaces').set(MASTER)).body)).not.toContain(ws);
+    expect((await request(app).delete(`/api/workspaces/${ws}`).set(MASTER)).status).toBe(404);
+  });
+});

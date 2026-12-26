@@ -22,6 +22,15 @@ GitHub 공개 준비. 서버를 실제로 띄우고 테스트·정적 점검 도
 - 예약 발송 시각이 서버 시간대에 따라 다르게 해석되던 문제 (UTC ISO 로 저장)
 - AI 문안 생성이 Claude API 에 인증 헤더 없이 요청하던 문제 (`ANTHROPIC_API_KEY`, `AI_MODEL` 로 설정. 실제 호출은 미검증)
 
+### Fixed — 수신거부·자동화
+- **수신자가 직접 한 수신거부(링크·API), 반송, 스팸 신고가 발송을 막지 않던 문제.** 발송 관문이 관리자 수신거부 목록만 확인했다.
+  구독 기록이 없는 주소의 수신거부 요청이 버려지던 문제도 함께 수정
+- 대체 발송 체인·플로우·고급 예약·다이제스트·파이프라인·스마트 재시도·옴니채널·GraphQL 발송이 이력을 남기지 않고
+  일일 한도에도 잡히지 않던 문제 (`src/services/dispatch.js` 로 통일)
+- 외부 이벤트 파이프라인이 JSON 본문을 읽지 못하던 문제, 플로우에 `end` 단계 추가(참 갈래 뒤에 거짓 갈래가 이어지던 문제)
+- 세그먼트 계산: 비활성 연락처 제외, 모르는 연산자는 불일치로 처리
+- 없는 대상의 수정·삭제에 성공으로 답하던 경로 27개 → 404. 삭제한 워크스페이스가 계속 조회되던 문제
+
 ### Fixed — 안정성
 - **try/catch 없는 async 핸들러의 오류가 Node 프로세스를 종료시키던 문제** (`src/utils/asyncRoutes.js`)
 - 잘못된 입력에 500 으로 답하던 경로 79개: 숫자가 아닌 `limit`·`days`, 배열·객체로 들어온 쿼리 값, 형식이 틀린 본문 항목,
@@ -57,6 +66,8 @@ GitHub 공개 준비. 서버를 실제로 띄우고 테스트·정적 점검 도
 - 배달 결과 상태 변경(`PATCH /api/delivery/:messageId/status`)이 다른 테넌트의 것도 바꿀 수 있던 문제,
   마켓플레이스 설치가 다른 테넌트의 템플릿을 돌려줄 수 있던 문제
 - 배달 결과 콜백 보호용 `DLR_WEBHOOK_TOKEN` (선택)
+- **플러그인 등록으로 서버의 임의 파일을 `require` 할 수 있던 문제.** 운영자 키 전용, `plugins/` 안의 `.js` 로 제한
+- 워크스페이스·시스템 모니터·수신 웹훅 이력은 운영자 키 전용 (테넌트 구분이 없는 데이터)
 - 의존성: `nodemailer` 6 → 11, `multer` 1 → 2 (권고 해소). **Node.js 20 이상 필요**
 
 ### Changed
@@ -73,7 +84,7 @@ GitHub 공개 준비. 서버를 실제로 띄우고 테스트·정적 점검 도
 - 검증 도구: `npm run verify` (= `check` · `lint` · `check:sql` · `check:docs` · `test` · `smoke`)
   - `check:sql` — 코드의 모든 SQL 을 실제 스키마에 대해 준비해 본다 (조건부로 조립되는 쿼리의 없는 컬럼도 잡도록 보강)
   - `check:docs` — 문서·SDK·CLI·관리 화면의 경로와 환경 변수 이름을 실제 코드와 대조한다
-- 테스트 298 → 457 (전부 통과). 실제 스키마를 쓰는 테스트 환경(`tests/helpers/`),
+- 테스트 298 → 507 (전부 통과). 실제 스키마를 쓰는 테스트 환경(`tests/helpers/`),
   전송 계층만 대체하는 `delivery.test.js`, 로컬 SMTP 서버로 실제 전송하는 `smtp.e2e.test.js`,
   테넌트 조회 누출 전수 검사 `tenantLeak.test.js`, `security.test.js`, `ownership.test.js`, `ssrf.test.js`, `jobScheduler.test.js`
 - `GET /` 서버 정보, `GET /api/contacts/groups/:id/members`, `POST /api/contacts/groups/:id/broadcast`

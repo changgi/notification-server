@@ -98,7 +98,7 @@ function listWorkspaces({ page = 1, limit = 30 } = {}) {
 
 function getWorkspace(workspaceId) {
   const db = getDb();
-  const ws = db.prepare('SELECT * FROM workspaces WHERE workspace_id=?').get(workspaceId);
+  const ws = db.prepare("SELECT * FROM workspaces WHERE workspace_id=? AND status!='deleted'").get(workspaceId);
   if (!ws) { db.close(); return null; }
   const members = db.prepare('SELECT * FROM workspace_members WHERE workspace_id=?').all(workspaceId);
   db.close();
@@ -151,8 +151,9 @@ function updateWorkspace(workspaceId, updates) {
 
 function deleteWorkspace(workspaceId) {
   const db = getDb();
-  db.prepare("UPDATE workspaces SET status='deleted', updated_at=? WHERE workspace_id=?").run(new Date().toISOString(), workspaceId);
+  const r = db.prepare("UPDATE workspaces SET status='deleted', updated_at=? WHERE workspace_id=? AND status!='deleted'").run(new Date().toISOString(), workspaceId);
   db.close();
+  if (!r.changes) throw new Error('워크스페이스 없음');
 }
 
 // ── 멤버 관리 ─────────────────────────────────────────────────────

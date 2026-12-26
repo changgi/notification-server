@@ -141,11 +141,9 @@ async function _executeRetry(item) {
     const ch = item.channel;
 
     if (ch === 'EMAIL') {
-      const emailSvc = require('../services/emailService');
-      result = await emailSvc.sendEmail({ to: item.recipient, subject: item.subject || '알림', html: item.content || '' });
+      result = await require('../services/dispatch').send({ channel: 'EMAIL', tenantId: item.tenant_id, to: item.recipient, subject: item.subject || '알림', html: item.content || '' });
     } else if (ch === 'SMS') {
-      const smsSvc = require('../services/smsService');
-      result = await smsSvc.sendSms({ to: item.recipient, content: item.content || '' });
+      result = await require('../services/dispatch').send({ channel: 'SMS', tenantId: item.tenant_id, to: item.recipient, content: item.content || '' });
     }
 
     // 성공
