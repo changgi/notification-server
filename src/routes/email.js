@@ -67,7 +67,7 @@ router.post('/send',
       logRepo.updateResult(logId, { status: 'failed', errorMsg: err.message });
       await recordFailure({ type: 'EMAIL', provider, recipient, errorMsg: err.message, logId });
       cleanupFiles(files);
-      res.status(500).json({ success: false, message: err.message, logId });
+      res.status(err.status || 500).json({ success: false, code: err.code, message: err.message, logId });
     }
   }
 );
@@ -122,7 +122,7 @@ router.post('/send-template',
       logRepo.updateResult(logId, { status: 'failed', errorMsg: err.message });
       await recordFailure({ type: 'EMAIL', provider, recipient, errorMsg: err.message, logId });
       cleanupFiles(files);
-      res.status(500).json({ success: false, message: err.message, logId });
+      res.status(err.status || 500).json({ success: false, code: err.code, message: err.message, logId });
     }
   }
 );

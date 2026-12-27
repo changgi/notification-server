@@ -175,3 +175,12 @@ describe('발송사 설정이 없을 때', () => {
     }
   });
 });
+
+test('발송 API: 발송사 설정이 없으면 503 과 빠진 항목', async () => {
+  const email = require('../src/services/emailService');
+  const { NotConfiguredError } = require('../src/services/configError');
+  email.sendEmail.mockRejectedValueOnce(new NotConfiguredError('SMTP', ['SMTP_HOST', 'SMTP_FROM_EMAIL']));
+  const r = await request(app).post('/api/email/send').set(AUTH).send({ to: 'cfg@test.com', subject: 's', text: 't' });
+  expect(r.status).toBe(503);
+  expect(r.body).toMatchObject({ success: false, code: 'NOT_CONFIGURED', message: 'SMTP 설정이 없습니다: SMTP_HOST, SMTP_FROM_EMAIL' });
+});

@@ -30,7 +30,7 @@ router.post('/send', validate('sendSms'), sendGuard('SMS'), async (req, res) => 
     logRepo.updateResult(logId, { status: 'failed', errorMsg: err.message });
     emitSendUpdate(logId, { status: 'failed', errorMsg: err.message });
     await recordFailure({ type: 'SMS', provider: 'sens', recipient: to, errorMsg: err.message, logId });
-    res.status(err.response?.status || 500).json({ success: false, message: err.message, logId });
+    res.status(err.status || err.response?.status || 500).json({ success: false, code: err.code, message: err.message, logId });
   }
 });
 
@@ -53,7 +53,7 @@ router.post('/send-template', sendGuard('SMS'), async (req, res) => {
     logRepo.updateResult(logId, { status: 'failed', errorMsg: err.message });
     emitSendUpdate(logId, { status: 'failed', errorMsg: err.message });
     await recordFailure({ type: 'SMS', provider: 'sens', recipient: to, errorMsg: err.message, logId });
-    res.status(500).json({ success: false, message: err.message, logId });
+    res.status(err.status || 500).json({ success: false, code: err.code, message: err.message, logId });
   }
 });
 
@@ -74,7 +74,7 @@ router.post('/send-bulk', validate('sendSmsBulk'), async (req, res) => {
   } catch (err) {
     db.transaction(ids => ids.forEach(id => logRepo.updateResult(id, { status: 'failed', errorMsg: err.message })))(logIds);
     await recordFailure({ type: 'SMS', provider: 'sens', recipient: `${messages.length}건`, errorMsg: err.message, logId: logIds[0] });
-    res.status(500).json({ success: false, message: err.message, logIds });
+    res.status(err.status || 500).json({ success: false, code: err.code, message: err.message, logIds });
   }
 });
 

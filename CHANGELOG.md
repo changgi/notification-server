@@ -112,7 +112,7 @@ GitHub 공개 준비. 서버를 실제로 띄우고 테스트·정적 점검 도
 - 검증 도구: `npm run verify` (= `check` · `lint` · `check:sql` · `check:docs` · `test` · `smoke`)
   - `check:sql` — 코드의 모든 SQL 을 실제 스키마에 대해 준비해 본다 (조건부로 조립되는 쿼리의 없는 컬럼도 잡도록 보강)
   - `check:docs` — 문서·SDK·CLI·관리 화면의 경로와 환경 변수 이름을 실제 코드와 대조한다
-- 테스트 298 → 564 (전부 통과). 실제 Redis 로 큐 모드를 확인하는 `queue.redis.test.js` 추가. Node 20·22 에서 확인. 서버를 실제 프로세스로 띄우는 `process.e2e.test.js` 추가 실제 스키마를 쓰는 테스트 환경(`tests/helpers/`),
+- 테스트 298 → 565 (전부 통과). 실제 Redis 로 큐 모드를 확인하는 `queue.redis.test.js` 추가. Node 20·22 에서 확인. 서버를 실제 프로세스로 띄우는 `process.e2e.test.js` 추가 실제 스키마를 쓰는 테스트 환경(`tests/helpers/`),
   전송 계층만 대체하는 `delivery.test.js`, 로컬 SMTP 서버로 실제 전송하는 `smtp.e2e.test.js`,
   테넌트 조회 누출 전수 검사 `tenantLeak.test.js`, `security.test.js`, `ownership.test.js`, `ssrf.test.js`, `jobScheduler.test.js`
 - `GET /` 서버 정보, `GET /api/contacts/groups/:id/members`, `POST /api/contacts/groups/:id/broadcast`
