@@ -27,7 +27,10 @@ function makeSignature(method, url, timestamp) {
  * @param {string} [params.type] - SMS | LMS | MMS (기본: SMS)
  * @param {string} [params.subject] - LMS/MMS 제목
  */
+const { requireEnv } = require('./configError');
+
 async function sendSms({ to, content, type = 'SMS', subject }) {
+  requireEnv('NAVER SENS', ['NAVER_ACCESS_KEY', 'NAVER_SECRET_KEY', 'NAVER_SERVICE_ID', 'NAVER_SENDER_PHONE']);
   assertNotBlocked('SMS', to);
   const serviceId = process.env.NAVER_SERVICE_ID;
   const senderPhone = process.env.NAVER_SENDER_PHONE;
@@ -82,6 +85,7 @@ async function sendSms({ to, content, type = 'SMS', subject }) {
  * @param {string} [params.type] - SMS | LMS | MMS
  */
 async function sendSmsBulk({ messages, type = 'SMS' }) {
+  requireEnv('NAVER SENS', ['NAVER_ACCESS_KEY', 'NAVER_SECRET_KEY', 'NAVER_SERVICE_ID', 'NAVER_SENDER_PHONE']);
   assertNotBlocked('SMS', messages.map(m => m.to));
   const serviceId = process.env.NAVER_SERVICE_ID;
   const senderPhone = process.env.NAVER_SENDER_PHONE;

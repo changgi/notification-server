@@ -26,6 +26,8 @@ function buildAttachments(files = []) {
 
 // ── SMTP ──────────────────────────────────────
 let smtpTransporter = null;
+const { requireEnv } = require('./configError');
+
 function getSmtpTransporter() {
   if (!smtpTransporter) {
     smtpTransporter = nodemailer.createTransport({
@@ -43,10 +45,11 @@ function getSmtpTransporter() {
 }
 
 async function sendViaSMTP({ to, subject, html, text, cc, bcc, files = [] }) {
+  requireEnv('SMTP', ['SMTP_HOST', 'SMTP_FROM_EMAIL']);
   const transporter = getSmtpTransporter();
   const recipients  = normalizeRecipients(to);
   const info = await transporter.sendMail({
-    from:        `"${process.env.SMTP_FROM_NAME}" <${process.env.SMTP_FROM_EMAIL}>`,
+    from:        process.env.SMTP_FROM_NAME ? `"${process.env.SMTP_FROM_NAME}" <${process.env.SMTP_FROM_EMAIL}>` : process.env.SMTP_FROM_EMAIL,
     to:          recipients.join(', '),
     subject,
     ...(html  ? { html  } : {}),

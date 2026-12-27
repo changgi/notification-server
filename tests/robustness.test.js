@@ -157,3 +157,21 @@ describe('오류가 서버를 멈추거나 내부 정보를 흘리지 않는다'
     }
   });
 });
+
+describe('발송사 설정이 없을 때', () => {
+  test('무엇을 설정해야 하는지 알려 주는 503 으로 답한다', async () => {
+    const KEYS = ['SMTP_HOST', 'SMTP_FROM_EMAIL', 'NAVER_ACCESS_KEY', 'NAVER_SECRET_KEY', 'NAVER_SERVICE_ID', 'NAVER_SENDER_PHONE'];
+    const saved = Object.fromEntries(KEYS.map(k => [k, process.env[k]]));
+    KEYS.forEach(k => delete process.env[k]);
+    try {
+      const email = jest.requireActual('../src/services/emailService');
+      const sms = jest.requireActual('../src/services/smsService');
+      await expect(email.sendEmail({ system: true, to: 'a@test.com', subject: 's', text: 't' }))
+        .rejects.toMatchObject({ code: 'NOT_CONFIGURED', status: 503, message: 'SMTP 설정이 없습니다: SMTP_HOST, SMTP_FROM_EMAIL' });
+      await expect(sms.sendSms({ to: '01012345678', content: 'x' }))
+        .rejects.toMatchObject({ code: 'NOT_CONFIGURED', message: expect.stringContaining('NAVER_ACCESS_KEY') });
+    } finally {
+      for (const [k, v] of Object.entries(saved)) if (v !== undefined) process.env[k] = v;
+    }
+  });
+});

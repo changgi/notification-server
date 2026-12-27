@@ -8,7 +8,13 @@ const fs       = require('fs');
 const logger   = require('../utils/logger');
 
 const DB_PATH    = require('../db/dbPath');
-const EXPORT_DIR = path.join(__dirname, '../../exports');
+// 내보낸 파일은 DB 와 같은 데이터 디렉터리 아래에 둔다 (EXPORT_DIR 로 바꿀 수 있다).
+// 컨테이너에서는 데이터 디렉터리만 볼륨이라, 그 밖(/app/exports)에 쓰면 권한 오류가 나거나 재시작 때 사라진다.
+// 이전 버전이 쓰던 <프로젝트>/exports 가 이미 있으면 그대로 쓴다.
+const LEGACY_EXPORT_DIR = path.join(__dirname, '../../exports');
+const EXPORT_DIR = process.env.EXPORT_DIR
+  ? path.resolve(process.env.EXPORT_DIR)
+  : (fs.existsSync(LEGACY_EXPORT_DIR) ? LEGACY_EXPORT_DIR : path.join(path.dirname(DB_PATH), 'exports'));
 const getDb      = () => new Database(DB_PATH);
 
 // 내보내기 디렉토리 생성

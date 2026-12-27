@@ -198,6 +198,7 @@ MASTER_API_KEY=여기에-32자-이상의-무작위-문자열
 
 ```bash
 DB_PATH=./data/notifications.db   # SQLite 파일 경로 (생략 시 이 값)
+EXPORT_DIR=./data/exports         # 내보내기 파일 위치 (생략 시 DB 와 같은 디렉터리의 exports/)
 ```
 
 ### 5.4 Redis (Bull 큐용, 선택)

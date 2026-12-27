@@ -22,6 +22,12 @@ GitHub 공개 준비. 서버를 실제로 띄우고 테스트·정적 점검 도
 - 예약 발송 시각이 서버 시간대에 따라 다르게 해석되던 문제 (UTC ISO 로 저장)
 - AI 문안 생성이 Claude API 에 인증 헤더 없이 요청하던 문제 (`ANTHROPIC_API_KEY`, `AI_MODEL` 로 설정. 실제 호출은 미검증)
 
+### Fixed — 컨테이너
+- **컨테이너에서 서버가 시작되지 않던 문제**: 내보내기 디렉터리(`/app/exports`)를 비루트 사용자가 만들 수 없었음.
+  내보내기 파일을 데이터 디렉터리 아래로 옮김 (`EXPORT_DIR`)
+- Dockerfile 2단계 빌드(982MB → 347MB, 실행 이미지에 컴파일 도구 없음), 헬스체크가 `PORT` 를 따르고 `/healthz` 를 봄
+- 발송사 설정이 빠졌을 때 무엇이 없는지 알려 주는 503 (`NOT_CONFIGURED`)
+
 ### Fixed — 집계·실험
 - **A/B 테스트가 발송 없이 수치만 올리던 문제**: 변형별로 실제 발송하고(수신거부·한도·이력 적용), 발송–변형 대응을 기록해
   열람·클릭을 변형별로 집계 (`ab_sends`)
@@ -106,7 +112,7 @@ GitHub 공개 준비. 서버를 실제로 띄우고 테스트·정적 점검 도
 - 검증 도구: `npm run verify` (= `check` · `lint` · `check:sql` · `check:docs` · `test` · `smoke`)
   - `check:sql` — 코드의 모든 SQL 을 실제 스키마에 대해 준비해 본다 (조건부로 조립되는 쿼리의 없는 컬럼도 잡도록 보강)
   - `check:docs` — 문서·SDK·CLI·관리 화면의 경로와 환경 변수 이름을 실제 코드와 대조한다
-- 테스트 298 → 560 (전부 통과). Node 20·22 에서 확인. 서버를 실제 프로세스로 띄우는 `process.e2e.test.js` 추가 실제 스키마를 쓰는 테스트 환경(`tests/helpers/`),
+- 테스트 298 → 564 (전부 통과). 실제 Redis 로 큐 모드를 확인하는 `queue.redis.test.js` 추가. Node 20·22 에서 확인. 서버를 실제 프로세스로 띄우는 `process.e2e.test.js` 추가 실제 스키마를 쓰는 테스트 환경(`tests/helpers/`),
   전송 계층만 대체하는 `delivery.test.js`, 로컬 SMTP 서버로 실제 전송하는 `smtp.e2e.test.js`,
   테넌트 조회 누출 전수 검사 `tenantLeak.test.js`, `security.test.js`, `ownership.test.js`, `ssrf.test.js`, `jobScheduler.test.js`
 - `GET /` 서버 정보, `GET /api/contacts/groups/:id/members`, `POST /api/contacts/groups/:id/broadcast`
