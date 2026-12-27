@@ -80,8 +80,10 @@ function start() {
   if (process.env.BACKGROUND_JOBS === 'false') { logger.info('[Background] 꺼져 있음 (BACKGROUND_JOBS=false)'); return; }
   stop();
   const every = (ms, names) => { const t = setInterval(() => names.forEach(n => runJob(n)), ms); t.unref(); timers.push(t); };
-  every(30 * 1000, ['advSchedules', 'retryRules', 'smartRetries']);
-  every(60 * 1000, ['escalations']);
+  // 점검 주기(기본 30초). 더 촘촘한 예약이 필요하면 BACKGROUND_INTERVAL_MS 로 줄인다 (최소 200ms).
+  const tick = Math.max(200, parseInt(process.env.BACKGROUND_INTERVAL_MS, 10) || 30 * 1000);
+  every(tick, ['advSchedules', 'retryRules', 'smartRetries']);
+  every(Math.max(tick, 60 * 1000), ['escalations']);
   // 정시 작업: 1분마다 보고 "이번 시(時)에 아직 안 돌렸으면" 실행한다 (서버가 정각을 조금 지나 시작해도 놓치지 않게)
   let lastHour = null, lastDay = null;
   const hourly = setInterval(() => {

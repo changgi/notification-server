@@ -492,3 +492,84 @@ describe('연락처 가져오기', () => {
     expect((await post('/api/email/send', { to: 'imp-optout@test.com', subject: 's', text: 't' })).status).toBe(403);
   });
 });
+
+describe('A/B 테스트', () => {
+  test('변형별로 실제 발송하고, 열람·클릭이 변형별로 집계되어 승자가 정해진다', async () => {
+    process.env.TRACKING_ENABLED = 'true';
+    process.env.TRACKING_BASE_URL = 'https://notify.example.com';
+    await post('/api/blocklist', { address: 'ab-optout@test.com', channel: 'EMAIL' });
+
+    const created = await post('/api/ab', {
+      name: '제목 실험', splitMethod: 'sequential', winnerMetric: 'click',
+      variants: [
+        { name: 'A', subject: '지금 할인 중', html: '<html><body><p>A안</p><a href="https://shop.example.com/a">보기</a></body></html>', splitPct: 50 },
+        { name: 'B', subject: '{{name}}님만을 위한 할인', html: '<html><body><p>B안 {{name}}</p><a href="https://shop.example.com/b">보기</a></body></html>', splitPct: 50 },
+      ],
+    });
+    expect(created.status).toBeLessThan(300);
+    const id = created.body.data.id;
+
+    const recipients = [
+      { recipient: 'ab-1@test.com', variables: { name: '일' } }, { recipient: 'ab-2@test.com', variables: { name: '이' } }, { recipient: 'ab-optout@test.com' },
+      { recipient: 'ab-4@test.com', variables: { name: '사' } }, { recipient: 'ab-5@test.com', variables: { name: '오' } }, { recipient: 'ab-6@test.com', variables: { name: '육' } },
+    ];
+    const started = await post(`/api/ab/${id}/start`, { recipients });
+    expect(started.status).toBe(200);
+
+    // 실제로 나갔다: A 는 3명 중 수신거부 1명을 뺀 2통, B 는 3통
+    const mails = sendMail.mock.calls.map(c => c[0]);
+    expect(mails.filter(m => m.subject === '지금 할인 중').map(m => m.to).sort()).toEqual(['ab-1@test.com', 'ab-2@test.com']);
+    expect(mails.filter(m => /님만을 위한 할인$/.test(m.subject)).map(m => m.to).sort()).toEqual(['ab-4@test.com', 'ab-5@test.com', 'ab-6@test.com']);
+    expect(mails.find(m => m.to === 'ab-4@test.com')).toMatchObject({ subject: '사님만을 위한 할인' });
+
+    const variants = () => db.prepare('SELECT name, sent_count, open_count, click_count FROM ab_variants WHERE test_id = ? ORDER BY name').all(id);
+    expect(variants()).toEqual([
+      { name: 'A', sent_count: 2, open_count: 0, click_count: 0 },   // 보내지 못한 수신거부 대상은 세지 않는다
+      { name: 'B', sent_count: 3, open_count: 0, click_count: 0 },
+    ]);
+
+    // 수신자의 행동: A 는 1명이 열기만, B 는 2명이 열고 그중 1명이 두 번 클릭
+    const link = (to, kind) => new RegExp(`https://notify\\.example\\.com(/track/${kind}/[^"]+)"`).exec(mails.find(m => m.to === to).html)[1];
+    await request(app).get(link('ab-1@test.com', 'open'));
+    await request(app).get(link('ab-1@test.com', 'open'));      // 같은 사람이 다시 열어도 1회
+    await request(app).get(link('ab-4@test.com', 'open'));
+    await request(app).get(link('ab-5@test.com', 'open'));
+    await request(app).get(link('ab-5@test.com', 'click'));
+    await request(app).get(link('ab-5@test.com', 'click'));
+    await sleep(150);
+
+    expect(variants()).toEqual([
+      { name: 'A', sent_count: 2, open_count: 1, click_count: 0 },
+      { name: 'B', sent_count: 3, open_count: 2, click_count: 1 },
+    ]);
+    const winner = await get(`/api/ab/${id}/winner`);
+    expect(winner.body.data.name).toBe('B');
+    delete process.env.TRACKING_ENABLED;
+  });
+});
+
+describe('SLA', () => {
+  test('발송 결과가 집계되고, 목표 성공률에 못 미치면 인시던트가 한 번 열린다', async () => {
+    const t = (await post('/api/tenants', { name: 'sla-tenant' })).body.data.id;
+    const key = (await request(app).post('/api/keys').set(AUTH).set('X-Tenant-ID', t).send({ name: 'k', scopes: ['all'], rateLimit: 100000 })).body.data.key;
+    const T = { Authorization: `Bearer ${key}` };
+    await request(app).put('/api/sla/configs').set(T).send({ channel: 'SMS', successRateTarget: 95 });
+
+    for (let i = 0; i < 12; i++) {
+      if (i % 3 === 0) axios.post.mockRejectedValueOnce(new Error('SENS 장애'));     // 12건 중 4건 실패 → 66.67%
+      await request(app).post('/api/sms/send').set(T).send({ to: `0103300${String(i).padStart(4, '0')}`, content: 'x' });
+    }
+    await sleep(300);
+
+    const sms = (await request(app).get('/api/sla/status').set(T)).body.data.find(s => s.channel === 'SMS');
+    expect(sms).toMatchObject({ totalSent: 12, successRate: 66.67, slaTarget: 95, compliant: false });
+
+    const incidents = (await request(app).get('/api/sla/incidents?status=open').set(T)).body.data;
+    expect(incidents).toHaveLength(1);    // 실패할 때마다 새로 열지 않는다
+    expect(incidents[0]).toMatchObject({ channel: 'SMS', incident_type: 'high_fail_rate' });
+
+    // 다른 테넌트의 집계에는 섞이지 않는다
+    const mine = (await get('/api/sla/status')).body.data.find(s => s.channel === 'SMS');
+    expect(mine.totalSent).not.toBe(12);
+  });
+});

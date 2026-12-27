@@ -40,6 +40,14 @@ function initAbTables() {
       conv_count  INTEGER DEFAULT 0,
       created_at  DATETIME DEFAULT CURRENT_TIMESTAMP
     );
+    -- 어느 발송(send_logs)이 어느 변형이었는지. 열람·클릭을 변형별로 집계하는 근거.
+    CREATE TABLE IF NOT EXISTS ab_sends (
+      log_id     INTEGER PRIMARY KEY,
+      test_id    INTEGER NOT NULL REFERENCES ab_tests(id) ON DELETE CASCADE,
+      variant_id INTEGER NOT NULL REFERENCES ab_variants(id) ON DELETE CASCADE,
+      opened     INTEGER NOT NULL DEFAULT 0,
+      clicked    INTEGER NOT NULL DEFAULT 0
+    );
     CREATE INDEX IF NOT EXISTS idx_ab_tests_tenant   ON ab_tests(tenant_id);
     CREATE INDEX IF NOT EXISTS idx_ab_tests_campaign ON ab_tests(campaign_id);
     CREATE INDEX IF NOT EXISTS idx_ab_variants_test  ON ab_variants(test_id);
@@ -199,17 +207,62 @@ const createAbTest       = createTest;
 const getAbTest          = getTest;
 const listAbTests        = ({ tenantId, status, page, limit } = {}) =>
   listTests({ tenantId, status, page, limit }).data;
+/**
+ * A/B 테스트 시작: 수신자를 변형별로 나눠 **실제로 발송**하고, 어느 발송이 어느 변형인지 기록한다.
+ * 이후의 열람·클릭은 그 기록을 따라 변형별 수치로 집계된다 (recordEngagement).
+ * (이전에는 발송 없이 "보낸 수"만 더하고 끝났다 — 열람·클릭 수치는 영원히 0 이었다)
+ */
 const startAbTest        = async (id, recipients) => {
   const { distributeRecipients: dist } = module.exports;
   const test = getTest(id);
   if (!test) throw new Error('테스트 없음');
+  if (!Array.isArray(recipients) || !recipients.length) throw new Error('recipients 필수');
   updateTestStatus(id, 'running');
-  // recipients를 변형별로 분배하여 각각 발송 카운트 기록
+
+  const { dispatch } = require('../services/dispatch');
   const distributed = dist(recipients, test.variants, test.split_method);
-  distributed.forEach(v => { if (v.id) recordVariantSend(v.id, v.recipients.length); });
+  const fill = (text, vars) => (text == null ? text : String(text).replace(/\{\{\s*([\w.]+)\s*\}\}/g, (m, k) => (vars[k] ?? m)));
+  for (const variant of distributed) {
+    if (!variant.id) continue;
+    let sent = 0;
+    for (const r of variant.recipients) {
+      const to = typeof r === 'string' ? r : (r && (r.recipient || r.address));
+      const vars = (r && typeof r === 'object' && r.variables) || {};
+      if (!to) continue;
+      const channel = String(to).includes('@') ? 'EMAIL' : 'SMS';
+      const body = fill(variant.html || variant.content || '', vars);
+      const result = await dispatch({
+        channel, to, tenantId: test.tenant_id, track: true,
+        subject: fill(variant.subject, vars) || test.name,
+        content: channel === 'SMS' ? fill(variant.content || '', vars) : undefined,
+        html: channel === 'EMAIL' ? body : undefined,
+        onLog: (logId) => {
+          const db = getDb();
+          db.prepare('INSERT OR IGNORE INTO ab_sends(log_id, test_id, variant_id) VALUES(?,?,?)').run(logId, id, variant.id);
+          db.close();
+        },
+      });
+      if (result.ok) sent++;
+    }
+    if (sent) recordVariantSend(variant.id, sent);
+  }
   updateTestStatus(id, 'done');
   return getTest(id);
 };
+
+/** 열람·클릭 한 건을 그 발송이 속한 변형의 수치로 더한다. 발송 한 건당 열람 1회·클릭 1회만 센다. */
+function recordEngagement(logId, eventType) {
+  const column = { open: 'opened', click: 'clicked' }[eventType];
+  if (!column || !logId) return false;
+  const db = getDb();
+  const row = db.prepare(`SELECT variant_id, ${column} AS seen FROM ab_sends WHERE log_id = ?`).get(logId);
+  if (!row || row.seen) { db.close(); return false; }
+  db.prepare(`UPDATE ab_sends SET ${column} = 1 WHERE log_id = ?`).run(logId);
+  db.close();
+  recordVariantEvent(row.variant_id, eventType);
+  return true;
+}
+
 const selectWinner       = async (id) => ({ winner: determineWinner(id) });
 const getAbTestResults   = getTest;
 
@@ -217,7 +270,7 @@ module.exports = {
   initAbTables,
   initAbTestTables: initAbTables,   // index.js 호환 alias
   listTests, getTest, createTest, updateTestStatus, deleteTest,
-  recordVariantSend, recordVariantEvent,
+  recordVariantSend, recordVariantEvent, recordEngagement,
   determineWinner, distributeRecipients,
   createAbTest, getAbTest, listAbTests, startAbTest, selectWinner, getAbTestResults,
 };

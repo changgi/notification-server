@@ -100,7 +100,7 @@ function createSchedule({
   strategy = 'first_success', maxRuns = 0,
 }) {
   if (!name) throw new Error('name 필수');
-  _validateSchedule(scheduleType, { cronExpr, runAt, relativeOffset });
+  _validateSchedule(scheduleType, { cronExpr, runAt, relativeOffset, timezone });
 
   const db     = getDb();
   const nextAt = _computeNextRun(scheduleType, { cronExpr, runAt, relativeOffset, recurRule, timezone });
@@ -139,7 +139,25 @@ function updateSchedule(id, updates) {
     const v  = updates[jk] !== undefined ? updates[jk] : updates[f];
     if (v !== undefined) { sets.push(`${f}=?`); vals.push(typeof v === 'object' ? JSON.stringify(v) : v); }
   });
+  // 실행 시각을 정하는 값이 바뀌면 먼저 검증하고(틀리면 저장하지 않는다), 다음 실행 시각을 다시 계산한다.
+  // 일시정지했다가 재개할 때도 다시 계산한다 — 그러지 않으면 멈춰 있던 동안의 지난 시각으로 곧바로 한 번 실행된다.
+  const timing  = ['cron_expr', 'run_at', 'relative_offset', 'timezone'].some(f => sets.includes(`${f}=?`));
+  const resumed = sets.includes('status=?') && (updates.status === 'active') && sch.status !== 'active';
+  const merged  = { ...sch };
+  sets.forEach((set, i) => { merged[set.slice(0, -2)] = vals[i]; });
+  if (timing) {
+    try {
+      _validateSchedule(merged.schedule_type, { cronExpr: merged.cron_expr, runAt: merged.run_at, relativeOffset: merged.relative_offset, timezone: merged.timezone });
+    } catch (e) { db.close(); throw e; }
+  }
   if (sets.length) db.prepare(`UPDATE adv_schedules SET ${sets.join(',')} WHERE id=?`).run(...vals, id);
+  if (timing || (resumed && ['cron', 'recurring'].includes(merged.schedule_type))) {
+    const next = _computeNextRun(merged.schedule_type, {
+      cronExpr: merged.cron_expr, runAt: merged.run_at, relativeOffset: merged.relative_offset,
+      recurRule: merged.recur_rule, timezone: merged.timezone,
+    });
+    db.prepare('UPDATE adv_schedules SET next_run_at=? WHERE id=?').run(next || null, id);
+  }
   const result = db.prepare('SELECT * FROM adv_schedules WHERE id=?').get(id);
   db.close();
   return _parse(result);
@@ -281,7 +299,7 @@ function _computeNextRun(type, { cronExpr, runAt, relativeOffset, recurRule, tim
     }
   }
   if (type === 'cron' && cronExpr) {
-    return _nextCron(cronExpr, now)?.toISOString() || null;
+    return _nextCron(cronExpr, now, timezone || undefined)?.toISOString() || null;
   }
   if (type === 'recurring' && recurRule) {
     const rule = typeof recurRule === 'string' ? tryParse(recurRule) : recurRule;
@@ -296,7 +314,8 @@ function _computeNextRun(type, { cronExpr, runAt, relativeOffset, recurRule, tim
 
 const _nextCron = require('./cron').nextCron;
 
-function _validateSchedule(type, { cronExpr, runAt, relativeOffset }) {
+function _validateSchedule(type, { cronExpr, runAt, relativeOffset, timezone }) {
+  if (timezone && !require('./cron').isValidTimeZone(timezone)) throw new Error(`알 수 없는 시간대: ${timezone}`);
   if (type === 'once'      && !runAt)          throw new Error('once 타입: runAt 필수');
   if (type === 'cron'      && !cronExpr)       throw new Error('cron 타입: cronExpr 필수');
   if (type === 'cron' && !require('./cron').parseCron(cronExpr)) throw new Error('cronExpr 형식이 올바르지 않습니다 (분 시 일 월 요일)');

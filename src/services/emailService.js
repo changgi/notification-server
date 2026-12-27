@@ -32,7 +32,9 @@ function getSmtpTransporter() {
       host: process.env.SMTP_HOST,
       port: Number(process.env.SMTP_PORT) || 587,
       secure: process.env.SMTP_SECURE === 'true',
-      auth: { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS },
+      // 인증 없이 받는 사내 릴레이도 있다. 계정을 설정하지 않았으면 auth 를 아예 보내지 않는다.
+      // (빈 계정을 넘기면 nodemailer 가 접속도 하기 전에 "Missing credentials" 로 실패한다)
+      ...(process.env.SMTP_USER ? { auth: { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS } } : {}),
       // 인증서 검증은 기본으로 켠다. 사설 인증서를 쓰는 내부 릴레이에서만 SMTP_TLS_REJECT_UNAUTHORIZED=false 로 끈다.
       tls: { rejectUnauthorized: process.env.SMTP_TLS_REJECT_UNAUTHORIZED !== 'false' },
     });

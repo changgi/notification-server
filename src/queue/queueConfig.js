@@ -19,10 +19,18 @@ function getRedisClient() {
       maxRetriesPerRequest: 3,
       lazyConnect: true,
       enableOfflineQueue: false,
+      // Redis 가 없을 때 끝없이 다시 붙으려 하지 않는다: 세 번(약 3초) 해 보고 멈춘다.
+      // (기본 설정은 무한 재접속이라, Redis 없이 띄운 서버의 로그가 접속 오류로 가득 찼다)
+      retryStrategy: (times) => (times > 3 ? null : 1000),
     });
-    redisClient.on('error', err => logger.error('[Redis] 연결 오류', { error: err.message }));
+    // 같은 오류는 1분에 한 번만 적는다
+    let lastError = '', lastAt = 0;
+    redisClient.on('error', err => {
+      if (err.message === lastError && Date.now() - lastAt < 60000) return;
+      lastError = err.message; lastAt = Date.now();
+      logger.warn('[Redis] 연결 오류', { error: err.message });
+    });
     redisClient.on('connect', () => logger.info('[Redis] 연결 성공'));
-    redisClient.on('close', () => logger.warn('[Redis] 연결 종료'));
   }
   return redisClient;
 }

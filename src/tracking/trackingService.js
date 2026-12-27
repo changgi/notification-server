@@ -77,6 +77,19 @@ function injectTracking(html, logId, tenantId = 'default') {
  * 이메일 오픈 이벤트 처리
  * @returns {boolean} 첫 오픈 여부
  */
+// 열람·클릭을 이벤트로 알린다. 구독자: 분석, 아웃바운드 웹훅, A/B 테스트 집계.
+// (이전에는 추적 표에만 적고 알리지 않아, 이 이벤트를 기다리는 기능들이 한 번도 불리지 않았다)
+function announceEngagement(event, logId, extra = {}) {
+  try {
+    const log = db.prepare('SELECT tenant_id, recipient, type FROM send_logs WHERE id = ?').get(logId);
+    require('../eventbus/eventBus').publish(event, {
+      logId, tenantId: log ? log.tenant_id : 'default', recipient: log ? log.recipient : null, channel: log ? log.type : 'EMAIL', ...extra,
+    });
+  } catch (err) {
+    logger.warn('[Tracking] 이벤트 알림 실패', { event, error: err.message });
+  }
+}
+
 function recordOpen(trackingId, { userAgent, ip } = {}) {
   const row = db.prepare('SELECT * FROM email_tracking WHERE id = ? AND type = ?').get(trackingId, 'open');
   if (!row) return false;
@@ -94,6 +107,7 @@ function recordOpen(trackingId, { userAgent, ip } = {}) {
 
   if (isFirst) {
     logger.info('[Tracking] 이메일 오픈', { logId: row.log_id, trackingId, ip });
+    announceEngagement('email.open', row.log_id);
     // WebSocket 브로드캐스트
     try {
       const { emitSendUpdate } = require('../realtime/socketServer');
@@ -124,6 +138,7 @@ function recordClick(trackingId, { userAgent, ip } = {}) {
   `).run(userAgent || null, ip || null, trackingId);
 
   logger.info('[Tracking] 링크 클릭', { logId: row.log_id, url: row.url, ip });
+  announceEngagement('email.click', row.log_id, { url: row.redirect_url || row.url, first: row.click_count === 0 });
 
   try {
     const { emitSendUpdate } = require('../realtime/socketServer');

@@ -7,6 +7,9 @@ function initBaseSchema() {
   const db = require('../../src/db/database');          // send_logs, templates, broadcast_* 등
   if (typeof db.initV9Tables === 'function') db.initV9Tables(db);
   require('../../src/tenant/tenantService').initTenantTables();   // tenants + tenant_id 컬럼
+  // 발송 관문(수신거부·한도)이 보는 표
+  require('../../src/subscription/subscriptionService').initSubscriptionTables();
+  require('../../src/quota/quotaService').initQuotaTables();
   return db;
 }
 

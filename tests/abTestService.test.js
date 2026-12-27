@@ -1,5 +1,9 @@
 // tests/abTestService.test.js
 // A/B 테스트 서비스 단위 테스트. 실제 스키마(임시 DB 파일)를 쓴다.
+// 시작(startAbTest)은 실제로 발송한다. 여기서는 발송 서비스만 대체하고, 전송까지의 흐름은 automation.test.js 가 본다.
+jest.mock('../src/services/smsService', () => ({ sendSms: jest.fn().mockResolvedValue({ requestId: 's' }) }));
+jest.mock('../src/services/emailService', () => ({ sendEmail: jest.fn().mockResolvedValue({ messageId: 'm' }) }));
+
 const { initBaseSchema } = require('./helpers/schema');
 const svc = require('../src/ab/abTestService');
 
@@ -157,7 +161,7 @@ describe('통계 기록과 승자 판정', () => {
 });
 
 describe('startAbTest / deleteTest', () => {
-  test('startAbTest 는 수신자를 분배해 발송 수를 기록하고 done 으로 끝낸다', async () => {
+  test('startAbTest 는 수신자를 분배해 발송하고, 성공한 수를 기록한 뒤 done 으로 끝낸다', async () => {
     const t = svc.createTest({ name: '시작', variants: two() });
     const done = await svc.startAbTest(t.id, Array.from({ length: 10 }, (_, i) => `s${i}@test.com`));
     expect(done.status).toBe('done');

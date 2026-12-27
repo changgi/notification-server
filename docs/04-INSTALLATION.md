@@ -229,7 +229,7 @@ NAVER_SENDER_PHONE=01012345678      # 사전 등록된 발신번호
 SMTP_HOST=smtp.gmail.com
 SMTP_PORT=587
 SMTP_SECURE=false                    # 465 포트면 true
-SMTP_USER=your-email@gmail.com
+SMTP_USER=your-email@gmail.com        # 인증 없이 받는 사내 릴레이면 비워 둡니다
 SMTP_PASS=your-app-password
 SMTP_FROM_NAME=보내는 이름
 SMTP_FROM_EMAIL=noreply@your-domain.com
@@ -287,6 +287,7 @@ METRICS_AUTH_TOKEN=                  # 설정하면 Bearer 토큰으로도 /metr
 SOCKET_CORS_ORIGIN=*                 # WebSocket 허용 출처. 운영에서는 실제 도메인으로 좁히세요.
 WEBHOOK_ALLOWED_HOSTS=               # 웹훅을 보낼 수 있는 내부망 호스트 (쉼표 구분). 기본은 내부망 주소 전부 거부
 BACKGROUND_JOBS=true                 # 고급 예약·재발송·다이제스트 등의 주기 실행. 서버가 여러 대면 한 대에서만 true
+BACKGROUND_INTERVAL_MS=30000         # 예약·재발송 점검 주기(밀리초)
 DLR_WEBHOOK_TOKEN=                   # 배달 결과 콜백(/api/delivery/dlr/:provider) 보호용. 설정하면 ?token=값 이 있어야 받음
 ```
 

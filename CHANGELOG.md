@@ -22,6 +22,14 @@ GitHub 공개 준비. 서버를 실제로 띄우고 테스트·정적 점검 도
 - 예약 발송 시각이 서버 시간대에 따라 다르게 해석되던 문제 (UTC ISO 로 저장)
 - AI 문안 생성이 Claude API 에 인증 헤더 없이 요청하던 문제 (`ANTHROPIC_API_KEY`, `AI_MODEL` 로 설정. 실제 호출은 미검증)
 
+### Fixed — 집계·실험
+- **A/B 테스트가 발송 없이 수치만 올리던 문제**: 변형별로 실제 발송하고(수신거부·한도·이력 적용), 발송–변형 대응을 기록해
+  열람·클릭을 변형별로 집계 (`ab_sends`)
+- 이메일 열람·클릭을 이벤트(`email.open`, `email.click`)로 발행 — 분석, 아웃바운드 웹훅, A/B 집계가 구독
+- 발송 결과를 SLA 집계에 반영 (집계 함수를 부르는 곳이 없었음)
+- 고급 예약의 cron 식을 예약의 `timezone` 으로 해석(서머타임 포함). 식·시간대 변경과 재개 시 다음 실행 시각 재계산
+- 계정 없는 SMTP 릴레이 지원, Redis 가 없을 때 무한 재접속·로그 폭주 중단
+
 ### Fixed — 예약 실행
 - **등록만 되고 실행되지 않던 기능들**을 주기적으로 실행 (`src/background/backgroundJobs.js`, `BACKGROUND_JOBS=false` 로 끔):
   고급 예약(cron·반복·1회), 다이제스트, 스마트 재시도, 알림 에스컬레이션, 예약 내보내기, 만료 데이터 정리
@@ -98,7 +106,7 @@ GitHub 공개 준비. 서버를 실제로 띄우고 테스트·정적 점검 도
 - 검증 도구: `npm run verify` (= `check` · `lint` · `check:sql` · `check:docs` · `test` · `smoke`)
   - `check:sql` — 코드의 모든 SQL 을 실제 스키마에 대해 준비해 본다 (조건부로 조립되는 쿼리의 없는 컬럼도 잡도록 보강)
   - `check:docs` — 문서·SDK·CLI·관리 화면의 경로와 환경 변수 이름을 실제 코드와 대조한다
-- 테스트 298 → 546 (전부 통과). 실제 스키마를 쓰는 테스트 환경(`tests/helpers/`),
+- 테스트 298 → 560 (전부 통과). Node 20·22 에서 확인. 서버를 실제 프로세스로 띄우는 `process.e2e.test.js` 추가 실제 스키마를 쓰는 테스트 환경(`tests/helpers/`),
   전송 계층만 대체하는 `delivery.test.js`, 로컬 SMTP 서버로 실제 전송하는 `smtp.e2e.test.js`,
   테넌트 조회 누출 전수 검사 `tenantLeak.test.js`, `security.test.js`, `ownership.test.js`, `ssrf.test.js`, `jobScheduler.test.js`
 - `GET /` 서버 정보, `GET /api/contacts/groups/:id/members`, `POST /api/contacts/groups/:id/broadcast`

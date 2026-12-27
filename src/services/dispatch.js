@@ -17,9 +17,9 @@ const { runAsTenant } = require('../tenant/tenantContext');
  * @param {string} [m.provider]  이메일 발송 수단 (기본 smtp)
  * @returns {Promise<{ ok: boolean, logId?: number, skipped?: boolean, error?: string }>}
  */
-async function dispatch({ channel, to, subject, content, html, provider, tenantId, isRetry }) {
+async function dispatch({ channel, to, subject, content, html, provider, tenantId, isRetry, track, onLog }) {
   // 요청 밖(예약 실행, 외부에서 들어온 웹훅 등)에서는 어느 테넌트의 발송인지 명시해야 한다
-  if (tenantId) return runAsTenant(tenantId, () => dispatch({ channel, to, subject, content, html, provider, isRetry }));
+  if (tenantId) return runAsTenant(tenantId, () => dispatch({ channel, to, subject, content, html, provider, isRetry, track, onLog }));
 
   const ch = String(channel || '').toUpperCase();
   if (ch !== 'EMAIL' && ch !== 'SMS') return { ok: false, error: `지원하지 않는 채널: ${channel}` };
@@ -33,6 +33,11 @@ async function dispatch({ channel, to, subject, content, html, provider, tenantI
     type: ch, provider: ch === 'SMS' ? 'sens' : emailProvider,
     recipient: to, subject: ch === 'EMAIL' ? subject : null, content: content || html || '',
   });
+  if (onLog) { try { onLog(logId); } catch { /* 호출한 쪽의 부가 기록 실패가 발송을 막지 않게 */ } }
+  // track: 열람 픽셀과 클릭 추적 링크를 넣는다 (TRACKING_ENABLED 일 때만 실제로 바뀐다)
+  if (track && ch === 'EMAIL' && html) {
+    html = require('../tracking/trackingService').injectTracking(html, logId, require('../tenant/tenantContext').currentTenantId()).html;
+  }
   try {
     const result = ch === 'SMS'
       ? await require('./smsService').sendSms({ to, content: content || '' })

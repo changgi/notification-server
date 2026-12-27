@@ -53,12 +53,54 @@ describe('cron 식', () => {
   });
 
   test('있을 수 없는 날짜(2월 31일)는 null', () => expect(nextCron('0 9 31 2 *', from)).toBeNull());
+
+  describe('시간대', () => {
+    const utc = (iso) => new Date(iso);
+    test.each([
+      ['0 9 * * *', 'Asia/Seoul', '2026-12-27T01:07:30Z', '2026-12-28T00:00:00.000Z'],        // 서울 오전 9시 = UTC 0시
+      ['0 9 * * *', 'America/New_York', '2026-12-27T01:07:30Z', '2026-12-27T14:00:00.000Z'],  // 겨울: UTC-5
+      ['0 9 * * *', 'America/New_York', '2027-07-01T00:00:00Z', '2027-07-01T13:00:00.000Z'],  // 여름: UTC-4
+      ['30 8 * * 1-5', 'Asia/Seoul', '2026-12-27T01:07:30Z', '2026-12-27T23:30:00.000Z'],     // 서울 월요일 8:30
+      ['0 0 1 * *', 'Asia/Seoul', '2026-12-31T14:00:00Z', '2026-12-31T15:00:00.000Z'],        // 서울의 1월 1일 0시는 UTC 로 전날
+      ['30 2 * * *', 'America/New_York', '2027-03-13T12:00:00Z', '2027-03-15T06:30:00.000Z'], // 서머타임 전환일의 없는 시각(2:30)은 건너뛴다
+    ])('%s (%s)', (expr, tz, from, expected) => {
+      expect(nextCron(expr, utc(from), tz).toISOString()).toBe(expected);
+    });
+    test('모르는 시간대는 null', () => expect(nextCron('0 9 * * *', new Date(), 'Mars/Olympus')).toBeNull());
+  });
 });
 
 describe('고급 예약', () => {
   test('잘못된 cron 식은 등록 단계에서 거절한다', async () => {
     const r = await post('/api/adv-schedule', { name: 'x', scheduleType: 'cron', cronExpr: '*/0 * * * *', channel: 'EMAIL', recipients: ['a@test.com'], content: 'c' });
     expect(r.status).toBe(400);
+  });
+
+  test('예약의 timezone 으로 해석하고, 식·시간대를 바꾸면 다음 실행 시각을 다시 계산한다', async () => {
+    const mk = (timezone) => post('/api/adv-schedule', { name: 'tz', scheduleType: 'cron', cronExpr: '0 9 * * *', timezone, channel: 'EMAIL', recipients: ['tz@test.com'], content: 'c' });
+    const hourUtc = (iso) => new Date(iso).getUTCHours();
+    const seoul = (await mk('Asia/Seoul')).body.data;
+    expect(hourUtc(seoul.next_run_at)).toBe(0);                                   // 서울 9시
+    expect(hourUtc((await mk('UTC')).body.data.next_run_at)).toBe(9);
+    expect((await mk('Mars/Olympus')).status).toBe(400);
+
+    const patch = (body) => request(app).patch(`/api/adv-schedule/${seoul.id}`).set(AUTH).send(body);
+    expect(hourUtc((await patch({ timezone: 'UTC' })).body.data.next_run_at)).toBe(9);
+    expect(hourUtc((await patch({ cronExpr: '0 18 * * *' })).body.data.next_run_at)).toBe(18);
+    expect((await patch({ cronExpr: 'every day' })).status).toBe(400);            // 틀린 식은 저장하지 않는다
+    expect((await get(`/api/adv-schedule/${seoul.id}`)).body.data.cron_expr).toBe('0 18 * * *');
+  });
+
+  test('일시정지했다 재개해도 멈춰 있던 동안의 실행을 몰아서 하지 않는다', async () => {
+    const id = (await post('/api/adv-schedule', { name: 'pause', scheduleType: 'cron', cronExpr: '*/5 * * * *', channel: 'EMAIL', recipients: ['pause@test.com'], content: 'c' })).body.data.id;
+    await post(`/api/adv-schedule/${id}/pause`, {});
+    db.prepare("UPDATE adv_schedules SET next_run_at = '2020-01-01T00:00:00.000Z' WHERE id = ?").run(id);
+    await runJob('advSchedules');
+    expect(sendMail).not.toHaveBeenCalled();                                      // 멈춘 동안에는 실행하지 않는다
+    await post(`/api/adv-schedule/${id}/resume`, {});
+    await runJob('advSchedules');
+    expect(sendMail).not.toHaveBeenCalled();                                      // 재개 직후에 지난 것을 보내지 않는다
+    expect(new Date((await get(`/api/adv-schedule/${id}`)).body.data.next_run_at).getTime()).toBeGreaterThan(Date.now());
   });
 
   test('시각이 된 예약을 스스로 실행하고, 변수를 채워 보내며, 다음 실행 시각을 잡는다', async () => {
