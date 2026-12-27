@@ -9,6 +9,7 @@ const db = require('../db/database');
 const logger = require('../utils/logger');
 const { dispatch } = require('../services/dispatch');
 const { processPendingRetries, handleSendFailure } = require('./retryRuleService');
+const { findAlternateAddress } = require('../contacts/alternateAddress');
 
 async function runPendingRetries() {
   return processPendingRetries(async (exec) => {
@@ -16,8 +17,14 @@ async function runPendingRetries() {
     if (!original) throw new Error(`원래 발송 건 #${exec.log_id} 을 찾을 수 없습니다`);
 
     const channel = String(exec.channel || original.type).toUpperCase();
+    // 다른 채널로 대체하는 규칙이면 같은 사람의 그 채널 주소를 연락처에서 찾는다
+    let to = exec.recipient;
+    if (channel !== String(original.type).toUpperCase()) {
+      to = findAlternateAddress(exec.tenant_id, exec.recipient, channel);
+      if (!to) throw new Error(`${channel} 로 대체할 주소를 연락처에서 찾지 못했습니다`);
+    }
     const r = await dispatch({
-      channel, to: exec.recipient, tenantId: exec.tenant_id, isRetry: true,
+      channel, to, tenantId: exec.tenant_id, isRetry: true,
       subject: original.subject || '알림',
       content: channel === 'SMS' ? original.content : undefined,
       html: channel === 'EMAIL' ? original.content : undefined,

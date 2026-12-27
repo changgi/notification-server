@@ -205,7 +205,7 @@ async function executeSchedule(scheduleId, tenantId = 'default', sendFn) {
   // 발송
   let successes = 0, failures = 0, error = null;
   try {
-    const recipients = tryParse(sch.recipients, []);
+    const recipients = require('./scheduleSender').resolveRecipients(sch);
     if (sendFn && recipients.length) {
       for (const recip of recipients) {
         try {
@@ -213,10 +213,11 @@ async function executeSchedule(scheduleId, tenantId = 'default', sendFn) {
           successes++;
         } catch (e) {
           failures++;
+          error = error || e.message;   // 왜 실패했는지 실행 기록에 남긴다
         }
       }
     }
-    _updateRun(runId, 'success', recipients.length, successes, failures);
+    _updateRun(runId, recipients.length && !successes ? 'failed' : 'success', recipients.length, successes, failures, error);
     logger.info('[AdvSchedule] 실행 완료', { scheduleId, runNo, successes, failures });
   } catch (err) {
     error = err.message;
@@ -293,31 +294,13 @@ function _computeNextRun(type, { cronExpr, runAt, relativeOffset, recurRule, tim
   return null;
 }
 
-/** 간단한 cron 다음 실행 시각 계산 (분·시·요일만 처리) */
-function _nextCron(expr, from) {
-  const parts = expr.trim().split(/\s+/);
-  if (parts.length < 5) return null;
-  const [minPart, hourPart, , , dowPart] = parts;
-  const next = new Date(from);
-  next.setSeconds(0, 0);
-  next.setMinutes(next.getMinutes() + 1);
-
-  for (let i = 0; i < 10080; i++) { // 최대 1주 탐색
-    const m   = next.getMinutes();
-    const h   = next.getHours();
-    const dow = next.getDay();
-    const minOk  = minPart  === '*' || parseInt(minPart)  === m;
-    const hourOk = hourPart === '*' || parseInt(hourPart) === h;
-    const dowOk  = dowPart  === '*' || parseInt(dowPart)  === dow;
-    if (minOk && hourOk && dowOk) return new Date(next);
-    next.setMinutes(next.getMinutes() + 1);
-  }
-  return null;
-}
+const _nextCron = require('./cron').nextCron;
 
 function _validateSchedule(type, { cronExpr, runAt, relativeOffset }) {
   if (type === 'once'      && !runAt)          throw new Error('once 타입: runAt 필수');
   if (type === 'cron'      && !cronExpr)       throw new Error('cron 타입: cronExpr 필수');
+  if (type === 'cron' && !require('./cron').parseCron(cronExpr)) throw new Error('cronExpr 형식이 올바르지 않습니다 (분 시 일 월 요일)');
+  if (type === 'once' && Number.isNaN(new Date(runAt).getTime())) throw new Error('runAt 이 올바른 시각이 아닙니다');
   if (type === 'relative'  && !relativeOffset) throw new Error('relative 타입: relativeOffset 필수');
 }
 

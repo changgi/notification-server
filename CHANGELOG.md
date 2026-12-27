@@ -22,6 +22,15 @@ GitHub 공개 준비. 서버를 실제로 띄우고 테스트·정적 점검 도
 - 예약 발송 시각이 서버 시간대에 따라 다르게 해석되던 문제 (UTC ISO 로 저장)
 - AI 문안 생성이 Claude API 에 인증 헤더 없이 요청하던 문제 (`ANTHROPIC_API_KEY`, `AI_MODEL` 로 설정. 실제 호출은 미검증)
 
+### Fixed — 예약 실행
+- **등록만 되고 실행되지 않던 기능들**을 주기적으로 실행 (`src/background/backgroundJobs.js`, `BACKGROUND_JOBS=false` 로 끔):
+  고급 예약(cron·반복·1회), 다이제스트, 스마트 재시도, 알림 에스컬레이션, 예약 내보내기, 만료 데이터 정리
+- cron 식을 표준대로 해석 (`*/5`, 범위, 목록, 일·월·요일). 잘못된 식은 등록 단계에서 거절 (`src/advschedule/cron.js`)
+- 고급 예약: 변수 치환·템플릿·세그먼트/그룹 수신자 지원, 전부 실패한 실행은 실패로 기록하고 이유를 남김
+- 스마트 재시도·재발송 규칙의 채널 전환이 연락처에서 같은 사람의 다른 주소를 찾아 실제로 발송 (`src/contacts/alternateAddress.js`)
+- 다이제스트 발송 실패 시 항목을 대기 상태로 되돌림. 에스컬레이션은 단계별 대기 시간이 지날 때만 상승
+- 연락처 가져오기: 형식이 틀린 주소 거절, 주소 모양으로 채널 결정, 엑셀 CSV 의 BOM 처리
+
 ### Fixed — 수신거부·자동화
 - **수신자가 직접 한 수신거부(링크·API), 반송, 스팸 신고가 발송을 막지 않던 문제.** 발송 관문이 관리자 수신거부 목록만 확인했다.
   구독 기록이 없는 주소의 수신거부 요청이 버려지던 문제도 함께 수정
@@ -89,7 +98,7 @@ GitHub 공개 준비. 서버를 실제로 띄우고 테스트·정적 점검 도
 - 검증 도구: `npm run verify` (= `check` · `lint` · `check:sql` · `check:docs` · `test` · `smoke`)
   - `check:sql` — 코드의 모든 SQL 을 실제 스키마에 대해 준비해 본다 (조건부로 조립되는 쿼리의 없는 컬럼도 잡도록 보강)
   - `check:docs` — 문서·SDK·CLI·관리 화면의 경로와 환경 변수 이름을 실제 코드와 대조한다
-- 테스트 298 → 517 (전부 통과). 실제 스키마를 쓰는 테스트 환경(`tests/helpers/`),
+- 테스트 298 → 546 (전부 통과). 실제 스키마를 쓰는 테스트 환경(`tests/helpers/`),
   전송 계층만 대체하는 `delivery.test.js`, 로컬 SMTP 서버로 실제 전송하는 `smtp.e2e.test.js`,
   테넌트 조회 누출 전수 검사 `tenantLeak.test.js`, `security.test.js`, `ownership.test.js`, `ssrf.test.js`, `jobScheduler.test.js`
 - `GET /` 서버 정보, `GET /api/contacts/groups/:id/members`, `POST /api/contacts/groups/:id/broadcast`

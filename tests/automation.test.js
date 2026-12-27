@@ -458,3 +458,37 @@ describe('대량 발송 · 추적 · 템플릿 버전', () => {
     expect(axios.post.mock.calls[0][1].content).toBe('v1 내용 홍길동');
   });
 });
+
+describe('연락처 가져오기', () => {
+  test('형식이 틀린 행은 넣지 않고 이유를 남기며, 중복·수신거부를 건드리지 않는다', async () => {
+    await post('/api/contacts', { name: '기존 사람', channel: 'EMAIL', address: 'imp-existing@test.com' });
+    await post('/api/subscriptions/unsubscribe', { address: 'imp-optout@test.com', channel: 'EMAIL' });
+
+    const csv = '\uFEFFname,email,grade\r\n'           // 엑셀 CSV (BOM, CRLF)
+      + '새 사람,imp-new@test.com,vip\r\n'
+      + '기존 사람,imp-existing@test.com,basic\r\n'
+      + '틀린 주소,not-an-email,basic\r\n'
+      + '"쉼표, 있는 이름",imp-comma@test.com,vip\r\n'
+      + '거부한 사람,imp-optout@test.com,vip\r\n'
+      + '전화 가입,010-7777-1234,basic\r\n'
+      + ',,\r\n';
+    const run = await post('/api/contact-import/run', { name: '12월 명단', rawData: csv, sourceType: 'csv' });
+    expect(run.status).toBe(201);
+    await sleep(200);
+
+    const job = (await get('/api/contact-import/jobs')).body.data.find(j => j.job_id === run.body.data.jobId);
+    expect(job).toMatchObject({ status: 'done', total_rows: 7, imported: 4, skipped: 1, failed: 2 });
+
+    const errors = (await get(`/api/contact-import/jobs/${run.body.data.jobId}/errors`)).body.data;
+    expect(errors.map(e => [e.row_num, e.error])).toEqual([[4, '이메일 형식이 아님'], [8, 'address 없음']]);
+
+    const row = (addr) => db.prepare('SELECT name, channel, variables FROM contacts WHERE address = ?').get(addr);
+    expect(row('imp-new@test.com')).toMatchObject({ name: '새 사람', channel: 'EMAIL', variables: '{"grade":"vip"}' });
+    expect(row('imp-comma@test.com').name).toBe('쉼표, 있는 이름');
+    expect(row('010-7777-1234').channel).toBe('SMS');          // 전화번호는 문자 채널로
+    expect(row('not-an-email')).toBeUndefined();
+
+    // 가져오기가 수신거부를 되살리지 않는다
+    expect((await post('/api/email/send', { to: 'imp-optout@test.com', subject: 's', text: 't' })).status).toBe(403);
+  });
+});

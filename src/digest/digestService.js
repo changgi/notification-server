@@ -218,6 +218,10 @@ ${footer}
     return { sent: true, itemCount: items.length, runId };
   } catch (err) {
     _updateRun(runId, 'failed', err.message);
+    // 보내지 못했으면 항목을 다시 대기 상태로 돌려 다음 주기에 포함되게 한다 (그대로 두면 영영 발송되지 않는다)
+    const db3 = getDb();
+    db3.prepare(`UPDATE digest_items SET status='pending' WHERE id IN (${ids.map(() => '?').join(',')})`).run(...ids);
+    db3.close();
     logger.error('[Digest] 발송 실패', { configId, error: err.message });
     return { sent: false, error: err.message };
   }

@@ -499,9 +499,8 @@ try { connectJourney(); } catch (err) { logger.warn('[Init] connectJourney 실�
 try { startMonitor(60000); } catch {}
 
 if (process.env.NODE_ENV !== 'test') {
-  // 재발송 규칙이 등록한 재발송을 30초마다 실행한다
-  const { runPendingRetries } = require('./retry/retryRunner');
-  setInterval(() => { runPendingRetries().catch(err => logger.error('[RetryRule] 재발송 실행 오류', { error: err.message })); }, 30 * 1000).unref();
+  // 시간이 되면 실행되어야 하는 기능들(고급 예약, 재발송, 다이제스트, 에스컬레이션 등)
+  require('./background/backgroundJobs').start();
   initSocketServer(httpServer);
   httpServer.listen(PORT, async () => {
     const redisOk = await isRedisAvailable().catch(() => false);
@@ -520,6 +519,7 @@ if (process.env.NODE_ENV !== 'test') {
   const shutdown = async (sig) => {
     logger.info(`[${sig}] 종료`);
     scheduler.stop();
+    require('./background/backgroundJobs').stop();
     const { closeAllQueues } = require('./queue/queueConfig');
     try { await closeAllQueues(); } catch (err) { logger.warn('[Queue] 종료 중 오류 (무시)', { error: err.message }); }
     httpServer.close(() => process.exit(0));

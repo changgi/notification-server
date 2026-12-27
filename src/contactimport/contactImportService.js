@@ -114,7 +114,8 @@ async function _processImport(jobId, tenantId, rawData, sourceType, mapping, dup
     if (!Array.isArray(records)) records = [records];
   } else {
     // CSV 파싱
-    const lines  = rawData.replace(/\r/g, '').split('\n').filter(Boolean);
+    // 엑셀이 저장한 CSV 는 맨 앞에 BOM 이 붙는다. 그대로 두면 첫 열 이름이 '\uFEFFname' 이 되어 인식되지 않는다.
+    const lines  = String(rawData).replace(/^\uFEFF/, '').replace(/\r/g, '').split('\n').filter(l => l.trim());
     const header = lines[0].split(',').map(h => h.trim().replace(/^"|"$/g, ''));
     records = lines.slice(1).map(line => {
       const values = _csvSplit(line);
@@ -142,8 +143,10 @@ async function _processImport(jobId, tenantId, rawData, sourceType, mapping, dup
       try {
         // 검증
         if (!rec.address) throw new Error('address 없음');
-        if (!VALIDATORS[rec.channel === 'EMAIL' ? 'email' : 'phone']?.(rec.address) && rec.channel !== 'INAPP') {
-          // 관대하게: 검증 실패해도 경고만
+        if (!VALIDATORS.channel(rec.channel)) throw new Error(`알 수 없는 채널: ${rec.channel}`);
+        // 형식이 틀린 주소는 넣지 않는다 (넣어 두면 발송할 때마다 실패한다). 실패 행은 /jobs/:jobId/errors 에서 확인.
+        if (rec.channel !== 'INAPP' && !VALIDATORS[rec.channel === 'EMAIL' ? 'email' : 'phone'](rec.address)) {
+          throw new Error(rec.channel === 'EMAIL' ? '이메일 형식이 아님' : '전화번호 형식이 아님');
         }
 
         const existing = existQ.get(tenantId, rec.address, rec.channel);
@@ -190,7 +193,8 @@ function preview(rawData, sourceType = 'csv', { rows = 5 } = {}) {
       records = JSON.parse(rawData);
       if (!Array.isArray(records)) records = [records];
     } else {
-      const lines  = rawData.replace(/\r/g, '').split('\n').filter(Boolean);
+      // 엑셀이 저장한 CSV 는 맨 앞에 BOM 이 붙는다. 그대로 두면 첫 열 이름이 '\uFEFFname' 이 되어 인식되지 않는다.
+    const lines  = String(rawData).replace(/^\uFEFF/, '').replace(/\r/g, '').split('\n').filter(l => l.trim());
       const header = lines[0].split(',').map(h => h.trim().replace(/^"|"$/g, ''));
       records = lines.slice(1, rows + 1).map(line => {
         const values = _csvSplit(line);
@@ -258,9 +262,12 @@ function _applyMapping(record, mapping, defaultChannel) {
   Object.entries(mapping).forEach(([src, target]) => { rev[target] = record[src]; });
 
   // 매핑 없는 경우 자동 감지
-  const addr = rev.address || record.address || record.email || record.phone || record['이메일'] || record['전화번호'] || '';
+  const addr = String(rev.address || record.address || record.email || record.phone || record['이메일'] || record['전화번호'] || '').trim();
   const name = rev.name    || record.name    || record['이름'] || '';
-  const ch   = (rev.channel || record.channel || record['채널'] || defaultChannel || 'EMAIL').toUpperCase();
+  // 채널을 따로 적지 않았으면 주소의 모양으로 정한다 (전화번호를 EMAIL 로 넣지 않게)
+  const given = rev.channel || record.channel || record['채널'];
+  const looksLikePhone = /^[\d+\-\s()]{7,20}$/.test(addr), looksLikeEmail = addr.includes('@');
+  const ch   = String(given || (looksLikeEmail ? 'EMAIL' : looksLikePhone ? 'SMS' : (defaultChannel || 'EMAIL'))).toUpperCase();
   const vars = {};
   Object.keys(record).forEach(k => {
     if (!['address','email','phone','name','channel','이메일','전화번호','이름','채널'].includes(k)) {

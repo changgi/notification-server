@@ -275,6 +275,10 @@ function checkEscalations(tenantId = 'default') {
         AND created_at < ? AND escalation_level < ?
     `).all(tenantId, rule.severity, threshold, rule.max_level);
     overdue.forEach(a => {
+      // 단계마다 delay_min 씩 더 기다린다: 1단계는 delay_min, 2단계는 2×delay_min 이 지나야 올라간다.
+      // (주기적으로 점검하므로, 이 조건이 없으면 기한을 넘긴 알림이 점검할 때마다 한 단계씩 끝까지 올라간다)
+      const waited = Date.now() - new Date(a.created_at.includes('T') ? a.created_at : a.created_at.replace(' ', 'T') + 'Z').getTime();
+      if (waited < rule.delay_min * 60000 * ((a.escalation_level || 0) + 1)) return;
       escalate(a.id);
       escalated.push(a.id);
     });

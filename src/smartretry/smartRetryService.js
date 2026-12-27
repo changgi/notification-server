@@ -141,9 +141,9 @@ async function _executeRetry(item) {
     const ch = item.channel;
 
     if (ch === 'EMAIL') {
-      result = await require('../services/dispatch').send({ channel: 'EMAIL', tenantId: item.tenant_id, to: item.recipient, subject: item.subject || '알림', html: item.content || '' });
+      result = await require('../services/dispatch').send({ channel: 'EMAIL', isRetry: true, tenantId: item.tenant_id, to: item.recipient, subject: item.subject || '알림', html: item.content || '' });
     } else if (ch === 'SMS') {
-      result = await require('../services/dispatch').send({ channel: 'SMS', tenantId: item.tenant_id, to: item.recipient, content: item.content || '' });
+      result = await require('../services/dispatch').send({ channel: 'SMS', isRetry: true, tenantId: item.tenant_id, to: item.recipient, content: item.content || '' });
     }
 
     // 성공
@@ -160,20 +160,31 @@ async function _executeRetry(item) {
 
     if (maxed) {
       // 채널 프로모션: 이메일 실패 → SMS 대체
+      // 같은 채널로는 더 시도하지 않는다. 다른 채널(이메일↔문자)의 주소를 연락처에서 찾을 수 있으면 그쪽으로 한 번 보낸다.
       const promoted = _promoteChannel(item.channel);
-      const db2      = getDb();
-      if (promoted) {
-        db2.prepare("UPDATE smart_retry_queue SET status='promoted', promoted_to=?, result=? WHERE id=?")
-          .run(promoted, JSON.stringify({ promoted: true, toChannel: promoted }), item.id);
-        db2.close();
-        logger.info('[SmartRetry] 채널 프로모션', { id: item.id, from: item.channel, to: promoted });
-        return { retryId: item.id, status: 'promoted', toChannel: promoted };
+      const altAddress = promoted && require('../contacts/alternateAddress').findAlternateAddress(item.tenant_id, item.recipient, promoted);
+      let outcome;
+      if (altAddress) {
+        try {
+          await require('../services/dispatch').send({
+            channel: promoted, isRetry: true, tenantId: item.tenant_id, to: altAddress, subject: item.subject || '알림',
+            content: promoted === 'SMS' ? (item.content || '') : undefined, html: promoted === 'EMAIL' ? (item.content || '') : undefined,
+          });
+          outcome = { status: 'promoted', result: { promoted: true, toChannel: promoted, toAddress: altAddress } };
+        } catch (e) {
+          outcome = { status: 'failed', result: { error: err.message, promotionError: e.message, toChannel: promoted } };
+        }
       } else {
-        db2.prepare("UPDATE smart_retry_queue SET status='failed', result=? WHERE id=?")
-          .run(JSON.stringify({ error: err.message }), item.id);
-        db2.close();
-        return { retryId: item.id, status: 'failed', error: err.message };
+        outcome = { status: 'failed', result: { error: err.message, note: promoted ? `${promoted} 주소를 연락처에서 찾지 못해 채널을 바꾸지 못함` : undefined } };
       }
+      const db2 = getDb();
+      db2.prepare('UPDATE smart_retry_queue SET status=?, promoted_to=?, result=? WHERE id=?')
+        .run(outcome.status, outcome.status === 'promoted' ? promoted : null, JSON.stringify(outcome.result), item.id);
+      db2.close();
+      logger.info('[SmartRetry] 최대 시도 도달', { id: item.id, status: outcome.status, toChannel: promoted });
+      return outcome.status === 'promoted'
+        ? { retryId: item.id, status: 'promoted', toChannel: promoted, toAddress: altAddress }
+        : { retryId: item.id, status: 'failed', error: err.message };
     }
 
     // 다음 재시도 시각 계산

@@ -9,7 +9,7 @@ SMS·이메일·카카오 알림톡을 하나의 API로 발송하고, 템플릿�
 자체 호스팅용 알림 서버입니다. Node.js + Express + SQLite 로 만들었고, v1 부터 v33 까지
 기능을 하나씩 쌓아 올렸습니다.
 
-> **현재 상태를 먼저 알려 드립니다.** 자동 검증(구문·린트·SQL·문서·테스트 517개·스모크)은 모두 통과합니다.
+> **현재 상태를 먼저 알려 드립니다.** 자동 검증(구문·린트·SQL·문서·테스트 546개·스모크)은 모두 통과합니다.
 > 다만 외부 발송사(NAVER SENS·SMTP·알리고)로 **실제 계정을 써서 보내 본 적은 없고**, 성능도 측정하지 않았으며,
 > 테넌트 분리는 자동 전수 검사까지만 했고 외부 감사는 받지 않았습니다. 운영에 쓰기 전에 [알려진 문제](docs/KNOWN-ISSUES.md)와
 > [보안 정책](SECURITY.md)을 꼭 읽어 주세요.
@@ -55,11 +55,11 @@ curl -H "Authorization: Bearer $MASTER_API_KEY" http://localhost:3000/api/templa
 | 명령 | 내용 | 현재 결과 |
 |------|------|-----------|
 | `npm run verify` | 아래 여섯 가지를 차례로 실행 (CI 필수 검사와 같음) | 통과 |
-| `npm run check` | 모든 JS 구문 검사 | 207 / 207 |
+| `npm run check` | 모든 JS 구문 검사 | 212 / 212 |
 | `npm run lint` | 정의되지 않은 식별자 등 | 오류 0 |
-| `npm run check:sql` | 모든 SQL 을 실제 스키마에 대해 준비 | 914 통과 · 실패 0 |
+| `npm run check:sql` | 모든 SQL 을 실제 스키마에 대해 준비 | 916 통과 · 실패 0 |
 | `npm run check:docs` | 문서·SDK·CLI·관리 화면의 경로, 환경 변수 이름을 코드와 대조 | 불일치 0 |
-| `npm test` | 전체 테스트 (줄 커버리지 75.35%) | 517 / 517 |
+| `npm test` | 전체 테스트 (줄 커버리지 77.2%) | 546 / 546 |
 | `npm run smoke` | 서버를 띄워 전체 API 그룹 응답·인증 확인 | 73 / 73 |
 
 무엇이 검증되지 않았는지는 [docs/KNOWN-ISSUES.md](docs/KNOWN-ISSUES.md) 에 적어 두었습니다.
@@ -68,12 +68,12 @@ curl -H "Authorization: Bearer $MASTER_API_KEY" http://localhost:3000/api/templa
 
 | 항목 | 수량 |
 |------|------|
-| JS 소스 파일 (src·sdk·cli) | 180개 · 30,734줄 |
+| JS 소스 파일 (src·sdk·cli) | 184개 · 30,981줄 |
 | API 엔드포인트 (라우트 핸들러) | 560개 |
 | 연결된 경로 그룹 | 79개 |
 | DB 테이블 (기동 시 생성) | 136개 |
 | 관리자 대시보드 | 단일 HTML, 80개 화면 |
-| 테스트 | 21개 파일 · 517 케이스 |
+| 테스트 | 22개 파일 · 546 케이스 |
 | SDK | v1 · v2 · v3 (Node.js) |
 
 ## 🧩 주요 기능
