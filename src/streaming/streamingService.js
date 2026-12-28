@@ -3,7 +3,7 @@
 // 외부 웹훅·내부 이벤트를 모두 처리하는 중앙 스트림 버스
 'use strict';
 
-const Database = require('better-sqlite3');
+const Database = require('../db/connection');
 const path     = require('path');
 const crypto   = require('crypto');
 const logger   = require('../utils/logger');

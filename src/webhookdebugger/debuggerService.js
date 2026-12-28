@@ -2,7 +2,7 @@
 // 웹훅 디버거 — 수신 웹훅 캡처, 재전송, 응답 검사, 라이브 인스펙터
 'use strict';
 
-const Database = require('better-sqlite3');
+const Database = require('../db/connection');
 const path     = require('path');
 const logger   = require('../utils/logger');
 const { safeFetch } = require('../utils/safeFetch');

@@ -3,7 +3,7 @@
 // 각 플러그인은 hooks(이벤트), routes(API 경로), tables(DB 테이블)를 등록 가능
 'use strict';
 
-const Database = require('better-sqlite3');
+const Database = require('../db/connection');
 const path     = require('path');
 const fs       = require('fs');
 const logger   = require('../utils/logger');

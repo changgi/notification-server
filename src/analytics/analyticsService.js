@@ -2,7 +2,7 @@
 // 통합 분석 서비스 — 발송 통계·시간대 히트맵·채널 추이·참여율 집계
 'use strict';
 
-const Database = require('better-sqlite3');
+const Database = require('../db/connection');
 const path     = require('path');
 const logger   = require('../utils/logger');
 

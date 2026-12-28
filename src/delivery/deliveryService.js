@@ -2,7 +2,7 @@
 // 딜리버리 리포트 — 메시지 단위 상태 추적, DLR 수신, 재시도 집계
 'use strict';
 
-const Database = require('better-sqlite3');
+const Database = require('../db/connection');
 const path     = require('path');
 const logger   = require('../utils/logger');
 

@@ -109,3 +109,37 @@ test('SMTP 인증이 틀리면 실패로 응답하고 이력도 failed', async (
   expect(received.length).toBe(before);
   expect(db2.prepare("SELECT status FROM send_logs WHERE recipient = 'x@rcpt.test'").get().status).toBe('failed');
 });
+
+describe('SMTP 연결 재사용 (SMTP_POOL)', () => {
+  // 독립된 SMTP 서버와 독립된 모듈 인스턴스로, 접속 횟수를 센다
+  async function sendFive(pool) {
+    let connections = 0, mails = 0;
+    const server = new SMTPServer({ disabledCommands: ['STARTTLS'], authOptional: true,
+      onConnect(session, cb) { connections++; cb(); },
+      onData(stream, session, cb) { stream.on('data', () => {}); stream.on('end', () => { mails++; cb(); }); } });
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    const saved = { ...process.env };
+    Object.assign(process.env, { SMTP_HOST: '127.0.0.1', SMTP_PORT: String(server.server.address().port), SMTP_SECURE: 'false', SMTP_FROM_EMAIL: 'pool@sender.test' });
+    delete process.env.SMTP_USER; delete process.env.SMTP_PASS;
+    if (pool) process.env.SMTP_POOL = 'true'; else delete process.env.SMTP_POOL;
+    try {
+      let email;
+      jest.isolateModules(() => { email = require('../src/services/emailService'); });
+      for (let i = 0; i < 5; i++) await email.sendEmail({ system: true, to: `p${i}@rcpt.test`, subject: 's', text: 't' });
+      if (email.closeSmtp) email.closeSmtp();
+    } finally {
+      for (const k of Object.keys(process.env)) if (!(k in saved)) delete process.env[k];
+      Object.assign(process.env, saved);
+      await new Promise(resolve => server.close(resolve));
+    }
+    return { connections, mails };
+  }
+
+  test('기본: 메일마다 새로 접속한다', async () => {
+    expect(await sendFive(false)).toEqual({ connections: 5, mails: 5 });
+  });
+
+  test('SMTP_POOL=true: 한 번 접속해 여러 통을 보낸다', async () => {
+    expect(await sendFive(true)).toEqual({ connections: 1, mails: 5 });
+  });
+});

@@ -3,7 +3,7 @@
 // 웹/모바일 클라이언트에서 미읽음 배지, 알림 목록, 읽음 처리에 사용
 'use strict';
 
-const Database = require('better-sqlite3');
+const Database = require('../db/connection');
 const path     = require('path');
 const logger   = require('../utils/logger');
 

@@ -1,5 +1,5 @@
 // src/db/database.js (v3)
-const Database = require('better-sqlite3');
+const Database = require('./connection');
 const path = require('path');
 const fs = require('fs');
 const logger = require('../utils/logger');
@@ -251,7 +251,7 @@ function initV9Tables(db) {
 
 // database.js 원본 초기화 함수에 v9 호출 추가 (안전하게 시도)
 try {
-  const _db = require('better-sqlite3');
+  const _db = require('./connection');
   // 이미 초기화된 DB 인스턴스가 있으면 v9 테이블 추가
   const existingDb = module.exports;
   if (existingDb && existingDb.exec) {

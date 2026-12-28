@@ -115,7 +115,14 @@ GitHub 공개 준비. 서버를 실제로 띄우고 테스트·정적 점검 도
 - 과금 v1: 단가 변경·인보이스 생성·상태 변경(수납·무효)은 운영자 키 전용
 - 스트리밍 웹훅 구독 주소에 내부망 주소를 등록할 수 없다. 실패 목록(DLQ)은 자기 테넌트의 것만 보인다
 
+### Performance
+- **DB 연결 공유** (`src/db/connection.js`): 서비스 함수가 불릴 때마다 SQLite 파일을 새로 열던 것을 프로세스당 하나의 연결로 바꿨다. 연결을 열 때마다 스키마(표·인덱스 400여 개)를 다시 읽느라 조회 한 번에 1.2ms 가 들었다. 같은 측정에서 이메일 발송 초당 31 → 171건, `/api/analytics/summary` 306 → 2,012건, `/healthz` 512 → 3,078건
+- 일간 한도 확인이 발송할 때마다 그 테넌트의 발송 이력 전체를 훑던 것을 날짜 색인을 타게 바꿨다 (이력 3만 건에서 3.0ms → 0.18ms)
+- `SMTP_POOL=true` 로 SMTP 접속 재사용 (기본 꺼짐)
+- `npm run bench` — 간이 부하 측정 도구
+
 ### Fixed
+- 일간 한도의 "오늘"이 UTC 날짜로 계산돼, 서버 시간대가 UTC 가 아니면 발송 이력의 날짜(현지 시간)와 어긋나던 문제
 - 수정 API 에 JSON 불리언(`{ "isActive": false }`)을 보내면 500 이 나던 문제. SQL 바인딩 직전에 true/false 를 1/0 으로 바꾼다 (`src/db/bindBooleans.js`)
 - 같은 `messageId` 로 배달 보고서를 다시 보내면 400 이 나던 문제
 
@@ -144,7 +151,7 @@ GitHub 공개 준비. 서버를 실제로 띄우고 테스트·정적 점검 도
 - 검증 도구: `npm run verify` (= `check` · `lint` · `check:sql` · `check:docs` · `test` · `smoke`)
   - `check:sql` — 코드의 모든 SQL 을 실제 스키마에 대해 준비해 본다 (조건부로 조립되는 쿼리의 없는 컬럼도 잡도록 보강)
   - `check:docs` — 문서·SDK·CLI·관리 화면의 경로와 환경 변수 이름을 실제 코드와 대조한다
-- 테스트 298 → 668 (전부 통과). 본문에 적은 ID 로 다른 테넌트를 가리키는 경우를 확인하는 `crossRef.test.js` 추가. 집계·한도·시간대를 확인하는 `metrics.test.js`, 청구 금액을 확인하는 `billing.test.js`, 부가 기능의 결과를 확인하는 `features.test.js` 추가. 실제 Redis 로 큐 모드를 확인하는 `queue.redis.test.js` 추가. Node 20·22 에서 확인. 서버를 실제 프로세스로 띄우는 `process.e2e.test.js` 추가 실제 스키마를 쓰는 테스트 환경(`tests/helpers/`),
+- 테스트 298 → 678 (전부 통과). 본문에 적은 ID 로 다른 테넌트를 가리키는 경우를 확인하는 `crossRef.test.js` 추가. 집계·한도·시간대를 확인하는 `metrics.test.js`, 청구 금액을 확인하는 `billing.test.js`, 부가 기능의 결과를 확인하는 `features.test.js` 추가. 실제 Redis 로 큐 모드를 확인하는 `queue.redis.test.js` 추가. Node 20·22 에서 확인. 서버를 실제 프로세스로 띄우는 `process.e2e.test.js` 추가 실제 스키마를 쓰는 테스트 환경(`tests/helpers/`),
   전송 계층만 대체하는 `delivery.test.js`, 로컬 SMTP 서버로 실제 전송하는 `smtp.e2e.test.js`,
   테넌트 조회 누출 전수 검사 `tenantLeak.test.js`, `security.test.js`, `ownership.test.js`, `ssrf.test.js`, `jobScheduler.test.js`
 - `GET /` 서버 정보, `GET /api/contacts/groups/:id/members`, `POST /api/contacts/groups/:id/broadcast`

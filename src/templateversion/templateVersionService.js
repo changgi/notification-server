@@ -2,7 +2,7 @@
 // 템플릿 버전 관리 — 변경 이력, diff, 롤백, 승인 워크플로우
 'use strict';
 
-const Database = require('better-sqlite3');
+const Database = require('../db/connection');
 const path     = require('path');
 const logger   = require('../utils/logger');
 

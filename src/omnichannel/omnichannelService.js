@@ -3,7 +3,7 @@
 // 구독 상태·할당량·개인화·장애조치를 모두 통합한 고수준 발송 엔진
 'use strict';
 
-const Database = require('better-sqlite3');
+const Database = require('../db/connection');
 const path     = require('path');
 const logger   = require('../utils/logger');
 

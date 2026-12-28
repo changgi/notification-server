@@ -3,7 +3,7 @@
 // 오픈·클릭 이력 기반 시간대별 참여율 행렬 계산
 'use strict';
 
-const Database = require('better-sqlite3');
+const Database = require('../db/connection');
 const path     = require('path');
 const logger   = require('../utils/logger');
 

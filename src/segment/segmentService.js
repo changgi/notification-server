@@ -3,7 +3,7 @@
 // 조건 평가로 실시간 멤버십 계산, 브로드캐스트·플로우와 연동
 'use strict';
 
-const Database = require('better-sqlite3');
+const Database = require('../db/connection');
 const path     = require('path');
 const logger   = require('../utils/logger');
 

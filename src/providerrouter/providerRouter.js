@@ -2,7 +2,7 @@
 // 멀티 프로바이더 라우팅 — 조건(비용·지연·할당량·우선순위)에 따라 최적 공급자 자동 선택
 'use strict';
 
-const Database = require('better-sqlite3');
+const Database = require('../db/connection');
 const path     = require('path');
 const logger   = require('../utils/logger');
 

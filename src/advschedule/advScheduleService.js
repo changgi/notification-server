@@ -2,7 +2,7 @@
 // 발송 예약 고도화 — cron 표현식, 상대 시간, 반복 규칙, 타임존 지원
 'use strict';
 
-const Database = require('better-sqlite3');
+const Database = require('../db/connection');
 const path     = require('path');
 const logger   = require('../utils/logger');
 

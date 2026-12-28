@@ -2,7 +2,7 @@
 // 동적 폼 빌더 — 구독 폼, 설문, 환경설정 센터 생성 및 응답 처리
 'use strict';
 
-const Database = require('better-sqlite3');
+const Database = require('../db/connection');
 const path     = require('path');
 const crypto   = require('crypto');
 const logger   = require('../utils/logger');

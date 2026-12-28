@@ -2,7 +2,7 @@
 // API 게이트웨이 — 단일 진입점, 라우팅, 인증, 변환, 서킷 브레이커
 'use strict';
 
-const Database = require('better-sqlite3');
+const Database = require('../db/connection');
 const path     = require('path');
 const crypto   = require('crypto');
 const logger   = require('../utils/logger');

@@ -39,9 +39,22 @@ function getSmtpTransporter() {
       ...(process.env.SMTP_USER ? { auth: { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS } } : {}),
       // 인증서 검증은 기본으로 켠다. 사설 인증서를 쓰는 내부 릴레이에서만 SMTP_TLS_REJECT_UNAUTHORIZED=false 로 끈다.
       tls: { rejectUnauthorized: process.env.SMTP_TLS_REJECT_UNAUTHORIZED !== 'false' },
+      // SMTP_POOL=true: 접속을 열어 두고 여러 통을 보낸다 (메일마다 접속·인증을 반복하지 않는다).
+      // 기본은 꺼져 있다 — 메일 서버에 따라 접속당 통수·유휴 시간 제한이 달라, 켜기 전에 그 서버의 정책을 확인해야 한다.
+      ...(process.env.SMTP_POOL === 'true' ? {
+        pool: true,
+        maxConnections: Math.max(1, parseInt(process.env.SMTP_POOL_MAX_CONNECTIONS, 10) || 5),
+        maxMessages: Math.max(1, parseInt(process.env.SMTP_POOL_MAX_MESSAGES, 10) || 100),
+      } : {}),
     });
   }
   return smtpTransporter;
+}
+
+/** 열어 둔 SMTP 접속을 닫는다 (종료할 때) */
+function closeSmtp() {
+  if (smtpTransporter && typeof smtpTransporter.close === 'function') smtpTransporter.close();
+  smtpTransporter = null;
 }
 
 async function sendViaSMTP({ to, subject, html, text, cc, bcc, files = [] }) {
@@ -155,4 +168,5 @@ async function sendEmailMultiProvider({ providers = ['smtp'], ...params }) {
   }));
 }
 
-module.exports = { sendEmail, sendEmailMultiProvider, sendViaSMTP, sendViaSendGrid, sendViaSES };
+module.exports = {
+  closeSmtp, sendEmail, sendEmailMultiProvider, sendViaSMTP, sendViaSendGrid, sendViaSES };

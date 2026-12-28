@@ -14,7 +14,7 @@ const START_TIME = Date.now();
 async function checkDatabase() {
   const t = Date.now();
   try {
-    const Database = require('better-sqlite3');
+    const Database = require('../db/connection');
     const db = new Database(DB_PATH);
     const row = db.prepare("SELECT COUNT(*) AS cnt FROM sqlite_master WHERE type='table'").get();
     db.close();

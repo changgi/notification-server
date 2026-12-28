@@ -2,7 +2,7 @@
 // 실시간 대시보드 위젯 엔진 — 설정 가능한 위젯, 데이터 바인딩, 자동 갱신
 'use strict';
 
-const Database = require('better-sqlite3');
+const Database = require('../db/connection');
 const path     = require('path');
 const logger   = require('../utils/logger');
 

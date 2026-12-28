@@ -3,7 +3,7 @@
 // 채널·목적·수신자·톤에 맞는 메시지 자동 작성, A/B 변형 생성, 다국어 번역
 'use strict';
 
-const Database = require('better-sqlite3');
+const Database = require('../db/connection');
 const path     = require('path');
 const logger   = require('../utils/logger');
 

@@ -2,7 +2,7 @@
 // 템플릿 마켓플레이스 — 공개 템플릿 공유, 별점, 포크, 카테고리 탐색
 'use strict';
 
-const Database = require('better-sqlite3');
+const Database = require('../db/connection');
 const path     = require('path');
 const logger   = require('../utils/logger');
 

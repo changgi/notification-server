@@ -524,7 +524,12 @@ if (process.env.NODE_ENV !== 'test') {
     require('./background/backgroundJobs').stop();
     const { closeAllQueues } = require('./queue/queueConfig');
     try { await closeAllQueues(); } catch (err) { logger.warn('[Queue] 종료 중 오류 (무시)', { error: err.message }); }
-    httpServer.close(() => process.exit(0));
+    httpServer.close(() => {
+      // 공유 DB 연결을 정리한다 (WAL 을 본 파일에 합친 뒤 닫는다)
+      try { require('./services/emailService').closeSmtp(); } catch { /* 무시 */ }
+      try { require('./db/connection').closeShared(); } catch (err) { logger.warn('[DB] 종료 중 오류 (무시)', { error: err.message }); }
+      process.exit(0);
+    });
   };
   process.on('SIGTERM', () => shutdown('SIGTERM'));
   // 예약 작업·이벤트 구독 등 요청 밖에서 난 Promise 거부로 서버가 내려가지 않게 기록만 한다.

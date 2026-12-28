@@ -2,7 +2,7 @@
 // 메시지 개인화 엔진 — 변수 치환, 조건 블록, 다국어 병합, 미리보기
 'use strict';
 
-const Database = require('better-sqlite3');
+const Database = require('../db/connection');
 const path     = require('path');
 const logger   = require('../utils/logger');
 

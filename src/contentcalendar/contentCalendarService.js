@@ -2,7 +2,7 @@
 // 콘텐츠 캘린더 — 멀티채널 콘텐츠 기획·예약·충돌 감지·팀 협업
 'use strict';
 
-const Database = require('better-sqlite3');
+const Database = require('../db/connection');
 const path     = require('path');
 const crypto   = require('crypto');
 const logger   = require('../utils/logger');

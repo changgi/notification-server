@@ -2,7 +2,7 @@
 // 채널 장애조치(Failover) 체인 — 1순위 실패 시 2순위 자동 발송
 'use strict';
 
-const Database = require('better-sqlite3');
+const Database = require('../db/connection');
 const path     = require('path');
 const logger   = require('../utils/logger');
 

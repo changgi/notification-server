@@ -3,7 +3,7 @@
 // 조건: 실패 채널 유형 + 실패 코드 패턴 → 대체 채널 또는 동일 채널 재발송
 'use strict';
 
-const Database = require('better-sqlite3');
+const Database = require('../db/connection');
 const path     = require('path');
 const logger   = require('../utils/logger');
 

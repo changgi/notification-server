@@ -2,7 +2,7 @@
 // 멀티테넌트 과금 대시보드 v2 — 종량제 과금, 사용량 기반 요금, 인보이스 자동 생성
 'use strict';
 
-const Database = require('better-sqlite3');
+const Database = require('../db/connection');
 const path     = require('path');
 const crypto   = require('crypto');
 const logger   = require('../utils/logger');

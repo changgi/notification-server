@@ -2,7 +2,7 @@
 // A/B 분석 고도화 — 통계적 유의성, 베이지안 추론, 자동 승자 선택
 'use strict';
 
-const Database = require('better-sqlite3');
+const Database = require('../db/connection');
 const path     = require('path');
 const logger   = require('../utils/logger');
 

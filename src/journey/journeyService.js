@@ -2,7 +2,7 @@
 // 수신자 여정 맵 — 개별 수신자의 모든 채널 접점을 타임라인으로 추적
 'use strict';
 
-const Database = require('better-sqlite3');
+const Database = require('../db/connection');
 const path     = require('path');
 const logger   = require('../utils/logger');
 

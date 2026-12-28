@@ -2,7 +2,7 @@
 // 스마트 재발송 — 실패 원인 분류 + AI 기반 재시도 전략 + 채널 대체
 'use strict';
 
-const Database = require('better-sqlite3');
+const Database = require('../db/connection');
 const path     = require('path');
 const logger   = require('../utils/logger');
 

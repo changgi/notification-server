@@ -2,7 +2,7 @@
 // SLA 모니터링 — 채널별 가용성·응답시간·인시던트 추적
 'use strict';
 
-const Database = require('better-sqlite3');
+const Database = require('../db/connection');
 const path     = require('path');
 const logger   = require('../utils/logger');
 

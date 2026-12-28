@@ -121,8 +121,12 @@ describe('다른 테넌트의 그룹을 수신자로 지정', () => {
 describe('다른 테넌트의 템플릿·세그먼트를 본문에 지정', () => {
   test('다른 테넌트의 템플릿으로 발송하거나 미리 볼 수 없다', async () => {
     const B_ = as(B);
-    const byId = await B_.post('/api/email/send', { to: 'b-self@b-corp.test', templateId: a.template, variables: { name: 'x' } });
-    const byName = await B_.post('/api/email/send', { to: 'b-self@b-corp.test', templateId: 'a-secret-template', variables: { name: 'x' } });
+    const byId = await B_.post('/api/email/send-template', { to: 'b-self@b-corp.test', template: a.template, variables: { name: 'x' } });
+    const byName = await B_.post('/api/email/send-template', { to: 'b-self@b-corp.test', template: 'a-secret-template', variables: { name: 'x' } });
+    // 같은 요청을 템플릿 주인이 보내면 발송된다 (위 요청이 다른 이유로 거절된 것이 아님을 확인)
+    const owner = await as(A).post('/api/email/send-template', { to: 'a-self@a-corp.test', template: a.template, variables: { name: 'x' } });
+    expect(owner.status).toBe(200);
+    sendMail.mockClear();
     const sim = await B_.post('/api/simulator/run', { name: 's', channel: 'EMAIL', templateId: a.template, recipients: ['b-self@b-corp.test'] });
     const sch = await B_.post('/api/adv-schedule', {
       name: '남의 템플릿', scheduleType: 'once', runAt: new Date(Date.now() + 3600e3).toISOString(),
@@ -132,7 +136,8 @@ describe('다른 테넌트의 템플릿·세그먼트를 본문에 지정', () =
     await sleep(100);
     expect(dump(byId, byName, sim, sch, run)).not.toContain('TOPSECRET');
     expect(JSON.stringify(sendMail.mock.calls)).not.toContain('TOPSECRET');
-    expect([byId.status, byName.status]).toEqual([400, 400]);   // "템플릿 없음"
+    expect([byId.status, byName.status]).toEqual([400, 400]);
+    expect(byId.body.message + byName.body.message).toMatch(/템플릿.*(없|찾을 수)/);
   });
 
   test('다른 테넌트의 세그먼트로는 수신자가 나오지 않고, 그 세그먼트의 인원 수도 바뀌지 않는다', async () => {

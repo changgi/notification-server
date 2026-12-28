@@ -2,7 +2,7 @@
 // Rate Limit v2 — 슬라이딩 윈도우, 토큰 버킷, 동시 요청 제한, 엔드포인트별 규칙
 'use strict';
 
-const Database = require('better-sqlite3');
+const Database = require('../db/connection');
 const path     = require('path');
 const logger   = require('../utils/logger');
 

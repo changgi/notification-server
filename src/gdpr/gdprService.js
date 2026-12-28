@@ -2,7 +2,7 @@
 // GDPR 컴플라이언스 — 데이터 주체 권리 요청, 동의 관리, 삭제/이동/열람
 'use strict';
 
-const Database = require('better-sqlite3');
+const Database = require('../db/connection');
 const path     = require('path');
 const logger   = require('../utils/logger');
 

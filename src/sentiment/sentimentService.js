@@ -4,7 +4,7 @@
 // 2단계: Claude API 기반 고급 분석 (선택적)
 'use strict';
 
-const Database = require('better-sqlite3');
+const Database = require('../db/connection');
 const path     = require('path');
 const logger   = require('../utils/logger');
 

@@ -2,7 +2,7 @@
 // 테넌트·채널별 발송 할당량 관리 (일/월)
 'use strict';
 
-const Database = require('better-sqlite3');
+const Database = require('../db/connection');
 const path     = require('path');
 const logger   = require('../utils/logger');
 

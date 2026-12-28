@@ -3,7 +3,7 @@
 // 읽음/미읽음, 별표, 폴더, 검색, 뱃지 카운트
 'use strict';
 
-const Database = require('better-sqlite3');
+const Database = require('../db/connection');
 const path     = require('path');
 const logger   = require('../utils/logger');
 

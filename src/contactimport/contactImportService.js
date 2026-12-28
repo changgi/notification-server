@@ -2,7 +2,7 @@
 // 연락처 임포트 파이프라인 — CSV/JSON 대량 임포트, 검증, 중복 처리, 매핑
 'use strict';
 
-const Database = require('better-sqlite3');
+const Database = require('../db/connection');
 const path     = require('path');
 const crypto   = require('crypto');
 const logger   = require('../utils/logger');

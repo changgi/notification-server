@@ -41,7 +41,8 @@
     "lint": "eslint --ext .js src sdk cli scripts tests",
     "check:sql": "node scripts/check-sql.js",
     "verify": "npm run check && npm run lint && npm run check:sql && npm run check:docs && npm test && npm run smoke",
-    "check:docs": "node scripts/check-docs.js"
+    "check:docs": "node scripts/check-docs.js",
+    "bench": "node scripts/bench.js"
   },
   "dependencies": {
     "@aws-sdk/client-ses": "^3.478.0",

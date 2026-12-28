@@ -3,7 +3,7 @@
 // 사용자별 알림을 수집 → 스케줄 시점에 하나의 이메일로 합산 전송
 'use strict';
 
-const Database = require('better-sqlite3');
+const Database = require('../db/connection');
 const path     = require('path');
 const logger   = require('../utils/logger');
 

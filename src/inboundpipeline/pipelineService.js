@@ -3,7 +3,7 @@
 // Stripe/Shopify/GitHub/Slack 등 외부 서비스 → 자동 알림 트리거
 'use strict';
 
-const Database = require('better-sqlite3');
+const Database = require('../db/connection');
 const path     = require('path');
 const crypto   = require('crypto');
 const logger   = require('../utils/logger');

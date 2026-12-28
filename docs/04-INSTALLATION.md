@@ -235,6 +235,9 @@ SMTP_PASS=your-app-password
 SMTP_FROM_NAME=보내는 이름
 SMTP_FROM_EMAIL=noreply@your-domain.com
 # SMTP_TLS_REJECT_UNAUTHORIZED=false # 사설 인증서를 쓰는 내부 릴레이에서만. 기본은 인증서를 검증합니다.
+# SMTP_POOL=true                    # 접속을 열어 두고 여러 통을 보냄 (기본 false). 메일 서버의 접속 정책을 확인한 뒤 켤 것
+# SMTP_POOL_MAX_CONNECTIONS=5        # SMTP_POOL 일 때 동시에 열어 둘 접속 수
+# SMTP_POOL_MAX_MESSAGES=100         # SMTP_POOL 일 때 접속 하나로 보낼 최대 통수
 ```
 
 #### 옵션 B: SendGrid

@@ -3,7 +3,7 @@
 // 트리거 → 조건 분기 → 채널 발송 → 대기 → 반복 을 그래프 형태로 정의
 'use strict';
 
-const Database = require('better-sqlite3');
+const Database = require('../db/connection');
 const path     = require('path');
 const crypto   = require('crypto');
 const logger   = require('../utils/logger');

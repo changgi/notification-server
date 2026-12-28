@@ -2,7 +2,7 @@
 // 발신 웹훅 — 발송 결과/이벤트를 외부 URL 로 POST 알림 (v11)
 'use strict';
 
-const Database = require('better-sqlite3');
+const Database = require('../db/connection');
 const path     = require('path');
 const crypto   = require('crypto');
 const logger   = require('../utils/logger');

@@ -2,7 +2,7 @@
 // 알림 센터 v2 — 리치 알림, 반응(이모지), 그룹핑, 우선순위 큐, 실시간 배지
 'use strict';
 
-const Database = require('better-sqlite3');
+const Database = require('../db/connection');
 const path     = require('path');
 const logger   = require('../utils/logger');
 

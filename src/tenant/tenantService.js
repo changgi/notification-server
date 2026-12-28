@@ -151,6 +151,23 @@ function parseTenant(row) {
 // 발송 이력 한 줄이 어느 한도(SMS·EMAIL·KAKAO)에 속하는지
 const LOG_CHANNEL_SQL = "CASE WHEN provider LIKE 'kakao%' THEN 'KAKAO' ELSE type END";
 
+// 오늘 그 채널로 나간 건수.
+//  - 알림톡·친구톡은 발송 이력에 type='SMS', provider='kakao_*' 로 남는다. type 만 보면 KAKAO 한도는 항상 0건으로
+//    계산되고(=한도가 없는 것과 같았다) SMS 한도에는 알림톡이 섞였다.
+//  - "오늘"은 created_at 과 같은 기준(서버 현지 날짜)이다. 날짜를 범위로 비교해야 (tenant_id, created_at) 색인을 탄다.
+//    이전의 date(created_at) = ? 는 그 테넌트의 발송 이력 전체를 발송할 때마다 훑었다 (3만 건에서 3ms, 이력에 비례해 증가).
+const DAILY_USAGE_SQL = `
+  SELECT COUNT(*) as cnt FROM send_logs
+  WHERE tenant_id = ?
+    AND created_at >= date('now','localtime') AND created_at < date('now','localtime','+1 day')
+    AND ${LOG_CHANNEL_SQL} = ?
+`;
+
+/** 위 조회의 실행 계획 (색인을 타는지 테스트에서 확인한다) */
+function dailyUsagePlan() {
+  return db.prepare(`EXPLAIN QUERY PLAN ${DAILY_USAGE_SQL}`).all('default', 'EMAIL');
+}
+
 function checkDailyLimit(tenantId, type, count = 1) {
   const tenant = getTenant(tenantId);
   if (!tenant || !tenant.is_active) throw new Error('유효하지 않은 테넌트입니다');
@@ -163,13 +180,7 @@ function checkDailyLimit(tenantId, type, count = 1) {
   const limit = limitMap[type] || 0;
   if (limit === 0) return; // 0 = 무제한
 
-  const today = new Date().toISOString().slice(0, 10);
-  // 알림톡·친구톡은 발송 이력에 type='SMS', provider='kakao_*' 로 남는다.
-  // 그래서 type 만 보면 KAKAO 한도는 항상 0건으로 계산되고(=한도가 없는 것과 같았다) SMS 한도에는 알림톡이 섞였다.
-  const used  = db.prepare(`
-    SELECT COUNT(*) as cnt FROM send_logs
-    WHERE tenant_id = ? AND date(created_at) = ? AND ${LOG_CHANNEL_SQL} = ?
-  `).get(tenantId, today, type);
+  const used = db.prepare(DAILY_USAGE_SQL).get(tenantId, type);
 
   if (used.cnt + count > limit) {
     throw new Error(`일간 발송 한도 초과: ${type} ${used.cnt}/${limit}건 (요청 ${count}건)`);
@@ -254,6 +265,6 @@ function tenantMiddleware(req, res, next) {
 module.exports = {
   initTenantTables,
   createTenant, getTenant, listTenants, updateTenant, deleteTenant,
-  checkDailyLimit, checkAllowedProvider,
+  checkDailyLimit, dailyUsagePlan, checkAllowedProvider,
   getTenantStats, tenantMiddleware,
 };

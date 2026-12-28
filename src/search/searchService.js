@@ -2,7 +2,7 @@
 // 발송 이력 전문 검색 — SQLite FTS5 기반, 템플릿·수신자·내용 통합 검색
 'use strict';
 
-const Database = require('better-sqlite3');
+const Database = require('../db/connection');
 const path     = require('path');
 const logger   = require('../utils/logger');
 

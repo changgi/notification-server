@@ -2,7 +2,7 @@
 // 메시지 스레드 — 대화형 메시지 묶음, 읽음 일괄 처리, 스레드 요약
 'use strict';
 
-const Database = require('better-sqlite3');
+const Database = require('../db/connection');
 const path     = require('path');
 const logger   = require('../utils/logger');
 

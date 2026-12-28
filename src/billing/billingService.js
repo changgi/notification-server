@@ -2,7 +2,7 @@
 // 빌링 / 인보이스 — 채널·테넌트별 사용량 기반 요금 계산 및 인보이스 생성
 'use strict';
 
-const Database = require('better-sqlite3');
+const Database = require('../db/connection');
 const path     = require('path');
 const logger   = require('../utils/logger');
 

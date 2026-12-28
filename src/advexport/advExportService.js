@@ -2,7 +2,7 @@
 // 고급 데이터 내보내기 — 스케줄 리포트, 다중 포맷, 필터링, 이메일 전송
 'use strict';
 
-const Database = require('better-sqlite3');
+const Database = require('../db/connection');
 const path     = require('path');
 const fs       = require('fs');
 const logger   = require('../utils/logger');

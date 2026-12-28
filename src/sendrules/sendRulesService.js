@@ -4,7 +4,7 @@
 // "30일 미접속" → "리인게이지먼트 이메일 발송"
 'use strict';
 
-const Database = require('better-sqlite3');
+const Database = require('../db/connection');
 const path     = require('path');
 const logger   = require('../utils/logger');
 

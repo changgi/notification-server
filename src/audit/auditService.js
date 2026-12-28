@@ -2,7 +2,7 @@
 // 감사 로그 — 모든 관리자 작업 추적 (CRUD, 발송, 설정 변경)
 'use strict';
 
-const Database = require('better-sqlite3');
+const Database = require('../db/connection');
 const path     = require('path');
 const logger   = require('../utils/logger');
 

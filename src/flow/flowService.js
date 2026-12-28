@@ -2,7 +2,7 @@
 // 발송 시나리오(Flow) — 다단계 조건부 자동화 워크플로우
 'use strict';
 
-const Database = require('better-sqlite3');
+const Database = require('../db/connection');
 const path     = require('path');
 const logger   = require('../utils/logger');
 

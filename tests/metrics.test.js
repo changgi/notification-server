@@ -306,3 +306,28 @@ describe('정시 작업의 기준 시간대', () => {
     await sleep(300);   // 비동기로 만드는 파일이 끝나기를 기다린다
   });
 });
+
+describe('일간 한도 계산', () => {
+  const tenants = require('../src/tenant/tenantService');
+  const insertAt = db.prepare("INSERT INTO send_logs (tenant_id, type, provider, recipient, content, status, created_at) VALUES (?,?,?,?,?,?,?)");
+  const local = (expr) => db.prepare(`SELECT datetime('now','localtime',${expr}) AS t`).get().t;
+
+  test('오늘(서버 현지 날짜) 0시부터의 발송만 센다', async () => {
+    const t = (await post('/api/tenants', { name: 'limit-boundary' })).body.data.id;
+    db.prepare('UPDATE tenants SET daily_limit_email=3 WHERE id=?').run(t);
+    const today = db.prepare("SELECT date('now','localtime') AS d").get().d;
+    insertAt.run(t, 'EMAIL', 'smtp', 'a', 'c', 'success', `${today} 00:00:00`);                 // 오늘 첫 순간 → 센다
+    insertAt.run(t, 'EMAIL', 'smtp', 'b', 'c', 'success', local("'start of day','-1 second'")); // 어제 마지막 순간 → 안 센다
+    insertAt.run(t, 'EMAIL', 'smtp', 'c', 'c', 'success', local("'-2 days'"));
+    insertAt.run(t, 'SMS', 'sens', 'd', 'c', 'success', `${today} 00:00:01`);                   // 다른 채널
+    expect(() => tenants.checkDailyLimit(t, 'EMAIL', 2)).not.toThrow();     // 1건 사용 + 2건 = 3
+    expect(() => tenants.checkDailyLimit(t, 'EMAIL', 3)).toThrow(/한도 초과: EMAIL 1\/3/);
+  });
+
+  test('발송 이력 전체를 훑지 않고 날짜 색인으로 센다 (이력이 쌓여도 발송마다 느려지지 않는다)', () => {
+    const plan = tenants.dailyUsagePlan().map(r => r.detail).join(' | ');
+    expect(plan).toMatch(/USING INDEX idx_send_logs_tenant/);
+    expect(plan).not.toMatch(/SCAN send_logs(?! USING)/);
+    expect(plan).toMatch(/created_at>\? AND created_at<\?/);
+  });
+});
