@@ -231,11 +231,10 @@ ${footer}
  * 다이제스트 스케줄 실행 (cron에서 호출)
  * 현재 시각에 맞는 frequency의 모든 config 처리
  */
-async function runScheduledDigests(tenantId = 'default') {
+async function runScheduledDigests(tenantId = 'default', now = new Date()) {
   const db   = getDb();
-  const now  = new Date();
-  const hour = now.getHours();
-  const dow  = now.getDay();
+  // 발송 시각·요일은 기준 시간대(SCHEDULE_TIMEZONE, 기본 Asia/Seoul)로 해석한다. 서버 시계의 시간대와 무관하다.
+  const { hour, dow } = require('../utils/scheduleClock').clockParts(now);
 
   const configs = db.prepare(`
     SELECT DISTINCT dc.*, di.recipient

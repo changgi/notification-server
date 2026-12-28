@@ -252,6 +252,8 @@ app.use((req, res, next) => {
 });
 
 app.use(require('./middlewares/bodyShape'));
+// API 게이트웨이 통계: 라우트별 호출 수·오류 수·응답 시간 (GATEWAY_METRICS=false 로 끔)
+app.use(require('./apigateway/gatewayService').metricsMiddleware());
 
 // 많은 라우트가 catch (err) 에서 err.message 를 그대로 응답에 싣는다. DB 내부 문구(테이블·컬럼 이름,
 // 제약 조건)가 밖으로 나가지 않도록 응답 직전에 한 번 걸러 일반 문구로 바꾸고, 원문은 로그에 남긴다.

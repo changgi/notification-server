@@ -111,6 +111,7 @@ function createRoute({
          JSON.stringify(addHeaders), stripPrefix || null, circuitBreaker ? 1 : 0);
   const r = db.prepare('SELECT * FROM gateway_routes WHERE route_id=?').get(routeId);
   db.close();
+  routeCache.clear();
   return _parseRoute(r);
 }
 
@@ -129,6 +130,7 @@ function updateRoute(routeId, updates) {
   if (sets.length) db.prepare(`UPDATE gateway_routes SET ${sets.join(',')} WHERE route_id=?`).run(...vals, routeId);
   const result = db.prepare('SELECT * FROM gateway_routes WHERE route_id=?').get(routeId);
   db.close();
+  routeCache.clear();
   return _parseRoute(result);
 }
 
@@ -136,6 +138,7 @@ function deleteRoute(routeId) {
   const db = getDb();
   db.prepare('DELETE FROM gateway_routes WHERE route_id=?').run(routeId);
   db.close();
+  routeCache.clear();
 }
 
 // ── 요청 처리 ─────────────────────────────────────────────────────
@@ -143,16 +146,68 @@ function deleteRoute(routeId) {
  * 게이트웨이를 통한 요청 라우팅
  */
 function matchRoute(method, urlPath, tenantId = 'default') {
-  const db     = getDb();
-  const routes = db.prepare('SELECT * FROM gateway_routes WHERE tenant_id=? AND is_active=1 ORDER BY LENGTH(match_path) DESC').all(tenantId);
-  db.close();
-
-  for (const route of routes) {
+  for (const route of _activeRoutes(tenantId)) {
     const methodOk = route.match_method === 'ANY' || route.match_method === method.toUpperCase();
-    const pathOk   = urlPath.startsWith(route.match_path);
+    // 경로 단위로 맞춘다: /api/sms 는 /api/sms/send 에는 맞고 /api/sms-preview 에는 맞지 않는다
+    const pathOk   = urlPath === route.match_path || urlPath.startsWith(route.match_path.replace(/\/$/, '') + '/');
     if (methodOk && pathOk) return _parseRoute(route);
   }
   return null;
+}
+
+// 요청마다 DB 를 열지 않도록 활성 라우트 목록을 잠깐(5초) 기억한다. 라우트를 바꾸면 바로 비운다.
+const routeCache = new Map(); // tenantId → { at, routes }
+const ROUTE_CACHE_MS = 5000;
+function _activeRoutes(tenantId) {
+  const hit = routeCache.get(tenantId);
+  if (hit && Date.now() - hit.at < ROUTE_CACHE_MS) return hit.routes;
+  const db     = getDb();
+  const routes = db.prepare('SELECT * FROM gateway_routes WHERE tenant_id=? AND is_active=1 ORDER BY LENGTH(match_path) DESC').all(tenantId);
+  db.close();
+  routeCache.set(tenantId, { at: Date.now(), routes });
+  return routes;
+}
+
+/**
+ * 요청이 끝날 때 라우트별 호출 수·오류 수·응답 시간과 요청 기록을 남기는 미들웨어.
+ * (이전에는 기록 함수를 부르는 곳이 없어 /api/gateway 의 통계·로그가 항상 0 이었다)
+ *
+ *  - 인증된 요청만 기록한다. 인증 전에는 어느 테넌트의 요청인지 믿을 수 없다.
+ *  - 테넌트가 직접 만든 라우트를 먼저 보고, 없으면 기본(운영자) 라우트에 집계한다.
+ *  - API 키는 원문이 아니라 키의 이름만 남긴다.
+ *  - GATEWAY_METRICS=false 로 끌 수 있다.
+ */
+function metricsMiddleware() {
+  return (req, res, next) => {
+    if (process.env.GATEWAY_METRICS === 'false') return next();
+    const startedAt = Date.now();
+    const urlPath   = (req.originalUrl || req.url || '').split('?')[0];
+    res.on('finish', () => {
+      try {
+        if (!req.apiKey) return;
+        const tenantId = req.tenantId || 'default';
+        const route = matchRoute(req.method, urlPath, tenantId) || (tenantId !== 'default' ? matchRoute(req.method, urlPath, 'default') : null);
+        if (!route) return;
+        recordRequest(route.route_id, tenantId, {
+          method: req.method, path: urlPath, statusCode: res.statusCode, respMs: Date.now() - startedAt,
+          apiKey: req.apiKey.name || null, ip: req.ip,
+        });
+        if (res.statusCode >= 500) recordFailure(route.route_id); else recordSuccess(route.route_id);
+      } catch (err) {
+        logger.warn('[Gateway] 요청 기록 실패', { error: err.message });
+      }
+    });
+    next();
+  };
+}
+
+/** 보존 기간(GATEWAY_LOG_RETENTION_DAYS, 기본 30일)을 넘긴 요청 기록을 지운다. */
+function purgeOldLogs() {
+  const days = Math.max(1, parseInt(process.env.GATEWAY_LOG_RETENTION_DAYS, 10) || 30);
+  const db   = getDb();
+  const n    = db.prepare(`DELETE FROM gateway_logs WHERE created_at < datetime('now', '-${days} days')`).run().changes;
+  db.close();
+  return n;
 }
 
 function recordRequest(routeId, tenantId, { method, path, statusCode, respMs, apiKey, ip, error } = {}) {
@@ -167,7 +222,7 @@ function recordRequest(routeId, tenantId, { method, path, statusCode, respMs, ap
       db.prepare(`
         UPDATE gateway_routes SET
           hit_count=hit_count+1,
-          error_count=error_count+${statusCode >= 400 ? 1 : 0},
+          error_count=error_count+${Number(statusCode) >= 400 ? 1 : 0},
           avg_resp_ms=ROUND((avg_resp_ms*hit_count+?)/(hit_count+1),1)
         WHERE route_id=?
       `).run(respMs || 0, routeId);
@@ -257,18 +312,16 @@ function getLogs({ tenantId = 'default', routeId, page = 1, limit = 50 } = {}) {
 
 function getStats(tenantId = 'default') {
   const db  = getDb();
-  const row = db.prepare(`
-    SELECT COUNT(DISTINCT r.route_id) AS total_routes,
-      SUM(r.is_active) AS active_routes, SUM(r.hit_count) AS total_hits,
-      SUM(r.error_count) AS total_errors,
-      COUNT(l.id) AS log_count,
-      AVG(l.resp_ms) AS avg_resp_ms
-    FROM gateway_routes r
-    LEFT JOIN gateway_logs l ON l.route_id=r.route_id
-    WHERE r.tenant_id=?
+  // 라우트 합계와 요청 기록 합계를 따로 구한다.
+  // (둘을 조인해서 합치면 요청 기록 건수만큼 호출 수가 곱해져 부풀려진다)
+  const routes = db.prepare(`
+    SELECT COUNT(*) AS total_routes, COALESCE(SUM(is_active),0) AS active_routes,
+      COALESCE(SUM(hit_count),0) AS total_hits, COALESCE(SUM(error_count),0) AS total_errors
+    FROM gateway_routes WHERE tenant_id=?
   `).get(tenantId);
+  const logs = db.prepare('SELECT COUNT(*) AS log_count, AVG(resp_ms) AS avg_resp_ms FROM gateway_logs WHERE tenant_id=?').get(tenantId);
   db.close();
-  return { ...row, circuitBreakers: circuitState.size, avg_resp_ms: row.avg_resp_ms ? +row.avg_resp_ms.toFixed(1) : 0 };
+  return { ...routes, log_count: logs.log_count, circuitBreakers: circuitState.size, avg_resp_ms: logs.avg_resp_ms ? +logs.avg_resp_ms.toFixed(1) : 0 };
 }
 
 function _seedDefaultRoutes(db) {
@@ -296,7 +349,7 @@ function tryParse(s, fb = null) { try { return JSON.parse(s); } catch { return f
 module.exports = {
   initGatewayTables,
   listRoutes, getRoute, createRoute, updateRoute, deleteRoute,
-  matchRoute, recordRequest, addTransform, applyTransforms,
+  matchRoute, recordRequest, metricsMiddleware, purgeOldLogs, addTransform, applyTransforms,
   getCircuitState, recordSuccess, recordFailure,
   getLogs, getStats,
 };

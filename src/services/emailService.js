@@ -138,12 +138,10 @@ async function sendViaSES({ to, subject, html, text, cc, bcc, files = [] }) {
  */
 async function sendEmail({ provider = 'smtp', system = false, ...params }) {
   if (!system) assertNotBlocked('EMAIL', params.to, params.cc, params.bcc);
-  switch (provider) {
-    case 'smtp':     return sendViaSMTP(params);
-    case 'sendgrid': return sendViaSendGrid(params);
-    case 'ses':      return sendViaSES(params);
-    default: throw new Error(`지원하지 않는 provider: ${provider}`);
-  }
+  const via = { smtp: sendViaSMTP, sendgrid: sendViaSendGrid, ses: sendViaSES }[provider];
+  if (!via) throw new Error(`지원하지 않는 provider: ${provider}`);
+  // 발송사별 성공·실패·지연을 집계한다
+  return require('../providerrouter/measure').measured('EMAIL', provider, () => via(params));
 }
 
 async function sendEmailMultiProvider({ providers = ['smtp'], ...params }) {

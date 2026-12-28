@@ -182,16 +182,25 @@ function _checkLimitExceeded(tenantId, channel, period) {
   } catch {}
 }
 
+const PERIOD_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
+const BILLABLE_CHANNELS = ['EMAIL', 'SMS', 'KAKAO', 'INAPP'];
+const isValidPeriod = (p) => typeof p === 'string' && PERIOD_RE.test(p);
+
 function getUsage(tenantId, period) {
   const p  = period || new Date().toISOString().slice(0, 7);
   const db = getDb();
   const rows = db.prepare('SELECT * FROM bv2_usage WHERE tenant_id=? AND period_key=?').all(tenantId, p);
-  db.close();
 
-  // 실제 발송 데이터에서도 집계
-  const db2    = getDb();
-  const actual = db2.prepare(`SELECT UPPER(type) AS channel, COUNT(*) AS cnt FROM send_logs WHERE tenant_id=? AND strftime('%Y-%m',created_at)=? GROUP BY type`).all(tenantId, p);
-  db2.close();
+  // 실제 발송 이력에서 집계한다.
+  //  - 성공한 발송만 센다 (실패했거나 아직 나가지 않은 예약·대기 건은 청구 대상이 아니다)
+  //  - 알림톡·친구톡은 이력에 type='SMS', provider='kakao_*' 로 남으므로 KAKAO 로 따로 센다
+  const actual = db.prepare(`
+    SELECT CASE WHEN provider LIKE 'kakao%' THEN 'KAKAO' ELSE UPPER(type) END AS channel, COUNT(*) AS cnt
+    FROM send_logs
+    WHERE tenant_id=? AND status='success' AND strftime('%Y-%m',created_at)=?
+    GROUP BY 1
+  `).all(tenantId, p);
+  db.close();
 
   const usage = {};
   actual.forEach(r => { usage[r.channel] = r.cnt; });
@@ -200,46 +209,50 @@ function getUsage(tenantId, period) {
 }
 
 // ── 인보이스 생성 ─────────────────────────────────────────────────
+/**
+ * 청구 규칙
+ *  - 플랜 요금(price)에는 채널별 포함량(limits)이 들어 있다. 포함량까지는 추가 청구가 없다.
+ *  - 포함량을 넘긴 만큼은 단가(unitCosts) × 초과 배수(overageMultiplier)로 청구한다.
+ *  - 포함량이 없는 플랜(limits = -1, 엔터프라이즈)은 보낸 전부를 단가 × 배수로 청구한다.
+ *  - 할인율은 (플랜 요금 + 사용량 청구액)에 적용하고, 부가세 10% 는 할인 뒤 금액에 붙인다.
+ *  - 금액은 원 단위로 반올림한다. 청구서 항목(lineItems)의 합계는 사용량 청구액(usageAmount)과 같다.
+ */
 function generateInvoice(tenantId, period) {
   const p    = period || new Date().toISOString().slice(0, 7);
+  if (!isValidPeriod(p)) { const err = new Error('period 는 YYYY-MM 형식이어야 합니다'); err.status = 400; throw err; }
   const sub  = getSubscription(tenantId);
   const plan = PRICING_PLANS[sub.plan] || PRICING_PLANS.free;
   const { usage } = getUsage(tenantId, p);
 
-  // 라인 항목 계산
   const lineItems = [];
-  let usageAmount = 0;
+  Object.entries(usage).sort(([a], [b]) => a.localeCompare(b)).forEach(([channel, qty]) => {
+    const ch        = channel.toLowerCase();
+    const limit     = plan.limits[ch] ?? 0;
+    const unitPrice = (plan.unitCosts?.[ch] || 0) * plan.overageMultiplier;
+    const included  = limit < 0 ? 0 : Math.min(qty, limit);
+    const billable  = qty - included;
 
-  Object.entries(usage).forEach(([channel, qty]) => {
-    const ch      = channel.toLowerCase();
-    const limit   = plan.limits[ch] || 0;
-    const unitCost = plan.unitCosts?.[ch] || 0;
-    const overage  = limit > 0 ? Math.max(0, qty - limit) : 0;
-
-    if (unitCost > 0) {
-      lineItems.push({ description: `${channel} 기본 발송`, qty: Math.min(qty, limit || qty), unit: unitCost, amount: Math.min(qty, limit || qty) * unitCost });
-    }
-    if (overage > 0) {
-      const overCost = unitCost * plan.overageMultiplier;
-      lineItems.push({ description: `${channel} 초과 발송`, qty: overage, unit: overCost, amount: overage * overCost });
-      usageAmount += overage * overCost;
+    if (included > 0) lineItems.push({ description: `${channel} 포함 발송`, qty: included, unit: 0, amount: 0 });
+    if (billable > 0) {
+      lineItems.push({ description: limit < 0 ? `${channel} 발송` : `${channel} 초과 발송`, qty: billable, unit: unitPrice, amount: Math.round(billable * unitPrice) });
     }
   });
 
-  const baseAmount = plan.price;
-  const discount   = (baseAmount + usageAmount) * (sub.discount_pct / 100);
-  const subtotal   = baseAmount + usageAmount - discount;
-  const taxAmount  = subtotal * 0.1;
-  const total      = subtotal + taxAmount;
-  const dueDate    = new Date(Date.now() + 14 * 86400000).toISOString().slice(0, 10);
-  const invoiceId  = `INV-${p.replace('-', '')}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
+  const usageAmount = lineItems.reduce((sum, l) => sum + l.amount, 0);
+  const baseAmount  = plan.price;
+  const discount    = Math.round((baseAmount + usageAmount) * ((sub.discount_pct || 0) / 100));
+  const subtotal    = baseAmount + usageAmount - discount;
+  const taxAmount   = Math.round(subtotal * 0.1);
+  const total       = subtotal + taxAmount;
+  const dueDate     = new Date(Date.now() + 14 * 86400000).toISOString().slice(0, 10);
 
   const db = getDb();
-  // 기존 초안 인보이스 업데이트 or 신규 생성
-  const existing = db.prepare("SELECT id FROM bv2_invoices WHERE tenant_id=? AND period=? AND status='draft'").get(tenantId, p);
+  // 그 달의 초안이 있으면 같은 번호로 갱신하고, 없으면 새 번호로 만든다
+  const existing = db.prepare("SELECT id, invoice_id FROM bv2_invoices WHERE tenant_id=? AND period=? AND status='draft'").get(tenantId, p);
+  const invoiceId = existing ? existing.invoice_id : `INV-${p.replace('-', '')}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
   if (existing) {
-    db.prepare(`UPDATE bv2_invoices SET base_amount=?,usage_amount=?,discount=?,tax_amount=?,total_amount=?,line_items=?,due_date=? WHERE id=?`)
-      .run(baseAmount, usageAmount, discount, taxAmount, total, JSON.stringify(lineItems), dueDate, existing.id);
+    db.prepare(`UPDATE bv2_invoices SET plan=?,base_amount=?,usage_amount=?,discount=?,tax_amount=?,total_amount=?,line_items=?,due_date=? WHERE id=?`)
+      .run(sub.plan, baseAmount, usageAmount, discount, taxAmount, total, JSON.stringify(lineItems), dueDate, existing.id);
   } else {
     db.prepare(`INSERT INTO bv2_invoices(tenant_id,invoice_id,period,plan,base_amount,usage_amount,discount,tax_amount,total_amount,line_items,due_date) VALUES(?,?,?,?,?,?,?,?,?,?,?)`)
       .run(tenantId, invoiceId, p, sub.plan, baseAmount, usageAmount, discount, taxAmount, total, JSON.stringify(lineItems), dueDate);
@@ -313,6 +326,7 @@ function getStats(tenantId = 'default') {
 function tryParse(s, fb = null) { try { return JSON.parse(s); } catch { return fb; } }
 
 module.exports = {
+  isValidPeriod, BILLABLE_CHANNELS,
   initBillingV2Tables, PRICING_PLANS,
   getSubscription, changePlan,
   recordUsage, getUsage,

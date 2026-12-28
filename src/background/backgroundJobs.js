@@ -46,6 +46,7 @@ const JOBS = {
   cleanup: async () => {
     let n = 0;
     try { n += require('../streaming/streamingService').purgeExpired(); } catch (e) { logger.warn('[Background] 스트림 정리 실패', { error: e.message }); }
+    try { n += require('../apigateway/gatewayService').purgeOldLogs(); } catch (e) { logger.warn('[Background] 게이트웨이 기록 정리 실패', { error: e.message }); }
     n += await eachTenant('cleanup', (t) => {
       let c = 0;
       try { c += require('../notificationcenter/centerService').purgeExpired(t); } catch { /* 표가 없으면 건너뜀 */ }
@@ -87,10 +88,11 @@ function start() {
   // 정시 작업: 1분마다 보고 "이번 시(時)에 아직 안 돌렸으면" 실행한다 (서버가 정각을 조금 지나 시작해도 놓치지 않게)
   let lastHour = null, lastDay = null;
   const hourly = setInterval(() => {
-    const now = new Date();
-    const hourKey = `${now.toDateString()} ${now.getHours()}`;
-    if (hourKey !== lastHour) { lastHour = hourKey; runJob('digests'); runJob('exports'); }
-    if (now.toDateString() !== lastDay && now.getHours() === 3) { lastDay = now.toDateString(); runJob('cleanup'); }
+    // 기준 시간대(SCHEDULE_TIMEZONE, 기본 Asia/Seoul)의 시각으로 판단한다
+    const now = require('../utils/scheduleClock').clockParts();
+    const dayKey = `${now.month}-${now.day}`;
+    if (now.key !== lastHour) { lastHour = now.key; runJob('digests'); runJob('exports'); }
+    if (dayKey !== lastDay && now.hour === 3) { lastDay = dayKey; runJob('cleanup'); }
   }, 60 * 1000);
   hourly.unref(); timers.push(hourly);
   logger.info('[Background] 주기 작업 시작', { jobs: Object.keys(JOBS) });

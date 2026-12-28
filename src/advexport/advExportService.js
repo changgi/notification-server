@@ -271,10 +271,22 @@ function listSchedules(tenantId = 'default') {
 }
 
 // 스케줄 실행 (cron에서 호출)
-async function runScheduledExports(tenantId = 'default') {
+/**
+ * 이번 시(時)에 돌 차례인 정기 내보내기를 실행한다.
+ *  - 시각·요일·날짜는 기준 시간대(SCHEDULE_TIMEZONE, 기본 Asia/Seoul)로 해석한다.
+ *  - 주기: daily 매일 / weekly 매주 월요일 / monthly 매월 1일 (이전에는 주기를 보지 않고 전부 매일 돌았다)
+ *  - 같은 시(時)에 두 번 불려도(서버 재시작 등) 한 번만 만든다.
+ */
+async function runScheduledExports(tenantId = 'default', now = new Date()) {
+  const { hour, dow, day } = require('../utils/scheduleClock').clockParts(now);
   const db   = getDb();
-  const hour = new Date().getHours();
-  const rows = db.prepare('SELECT * FROM export_schedules WHERE tenant_id=? AND is_active=1 AND send_hour=?').all(tenantId, hour);
+  const rows = db.prepare('SELECT * FROM export_schedules WHERE tenant_id=? AND is_active=1 AND send_hour=?').all(tenantId, hour)
+    .filter(s => (s.frequency === 'weekly' ? dow === 1 : s.frequency === 'monthly' ? day === 1 : true))
+    .filter(s => !s.last_run_at || now.getTime() - new Date(s.last_run_at).getTime() >= 60 * 60 * 1000);
+  const mark = db.prepare('UPDATE export_schedules SET last_run_at=? WHERE id=?');
+  // 시(時)의 시작으로 기록해 두면 다음 날 같은 시각에 정확히 다시 돈다
+  const hourStart = new Date(Math.floor(now.getTime() / 3600000) * 3600000).toISOString();
+  rows.forEach(s => mark.run(hourStart, s.id));
   db.close();
   const results = [];
   for (const s of rows) {

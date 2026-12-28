@@ -118,6 +118,8 @@ async function sendSmsBulk({ messages, type = 'SMS' }) {
     },
   });
 
+  // 대량 발송도 사용량·분석·SLA 에 건수만큼 반영한다 (이전에는 단건 발송만 알렸다)
+  announceSent('SMS', messages.map(m => m.to));
   logger.info('SENS 대량 SMS 발송 성공', {
     count: messages.length,
     requestId: response.data.requestId,
@@ -153,4 +155,10 @@ async function getSmsStatus(requestId) {
   return response.data;
 }
 
-module.exports = { sendSms, sendSmsBulk, getSmsStatus };
+// 발송사별 성공·실패·지연을 집계한다
+const { measured } = require('../providerrouter/measure');
+module.exports = {
+  sendSms:     (p) => measured('SMS', 'sens', () => sendSms(p)),
+  sendSmsBulk: (p) => measured('SMS', 'sens', () => sendSmsBulk(p)),
+  getSmsStatus,
+};

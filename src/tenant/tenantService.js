@@ -148,6 +148,9 @@ function parseTenant(row) {
  * @param {number} [count=1]  - 발송 예정 건수
  * @throws {Error} 한도 초과 시
  */
+// 발송 이력 한 줄이 어느 한도(SMS·EMAIL·KAKAO)에 속하는지
+const LOG_CHANNEL_SQL = "CASE WHEN provider LIKE 'kakao%' THEN 'KAKAO' ELSE type END";
+
 function checkDailyLimit(tenantId, type, count = 1) {
   const tenant = getTenant(tenantId);
   if (!tenant || !tenant.is_active) throw new Error('유효하지 않은 테넌트입니다');
@@ -161,10 +164,12 @@ function checkDailyLimit(tenantId, type, count = 1) {
   if (limit === 0) return; // 0 = 무제한
 
   const today = new Date().toISOString().slice(0, 10);
+  // 알림톡·친구톡은 발송 이력에 type='SMS', provider='kakao_*' 로 남는다.
+  // 그래서 type 만 보면 KAKAO 한도는 항상 0건으로 계산되고(=한도가 없는 것과 같았다) SMS 한도에는 알림톡이 섞였다.
   const used  = db.prepare(`
     SELECT COUNT(*) as cnt FROM send_logs
-    WHERE tenant_id = ? AND type = ? AND date(created_at) = ?
-  `).get(tenantId, type, today);
+    WHERE tenant_id = ? AND date(created_at) = ? AND ${LOG_CHANNEL_SQL} = ?
+  `).get(tenantId, today, type);
 
   if (used.cnt + count > limit) {
     throw new Error(`일간 발송 한도 초과: ${type} ${used.cnt}/${limit}건 (요청 ${count}건)`);
@@ -201,9 +206,9 @@ function getTenantStats(tenantId, { from, to } = {}) {
   `).all(tenantId, from, to);
 
   const todayUsage = db.prepare(`
-    SELECT type, COUNT(*) as used FROM send_logs
+    SELECT ${LOG_CHANNEL_SQL} AS type, COUNT(*) as used FROM send_logs
     WHERE tenant_id = ? AND date(created_at) = ?
-    GROUP BY type
+    GROUP BY 1
   `).all(tenantId, today);
 
   const tenant = getTenant(tenantId);

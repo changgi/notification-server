@@ -196,7 +196,32 @@ function createIncident({ tenantId = 'default', channel, incidentType, severity 
     catch {}
   });
 
+  notifyIncident(inc).catch(err => logger.warn('[SLA] 알림 발송 실패', { id, error: err.message }));
+
   return inc;
+}
+
+/**
+ * 인시던트가 열리면 SLA 설정의 알림 수신자(alertRecipient)에게 알린다.
+ * 같은 유형의 인시던트가 열려 있는 동안에는 새로 만들지 않으므로 알림도 한 번만 간다.
+ * 운영자에게 보내는 시스템 알림이라 수신거부·발송 한도 확인은 하지 않는다.
+ */
+async function notifyIncident(inc) {
+  const db  = getDb();
+  const cfg = db.prepare('SELECT alert_channel, alert_recipient FROM sla_configs WHERE tenant_id=? AND channel=?').get(inc.tenant_id, inc.channel);
+  db.close();
+  if (!cfg || !cfg.alert_recipient) return false;
+
+  const subject = `[SLA ${inc.severity === 'critical' ? '심각' : '경고'}] ${inc.title}`;
+  const lines   = [inc.detail, `채널: ${inc.channel}`, `발생: ${inc.opened_at || new Date().toISOString()}`, `인시던트 번호: ${inc.id}`].filter(Boolean);
+  const { runAsTenant } = require('../tenant/tenantContext');
+  await runAsTenant(inc.tenant_id, () => (
+    String(cfg.alert_channel || 'EMAIL').toUpperCase() === 'SMS'
+      ? require('../services/smsService').sendSms({ to: cfg.alert_recipient, content: `${subject} ${inc.detail || ''}`.trim().slice(0, 80) })
+      : require('../services/emailService').sendEmail({ to: cfg.alert_recipient, subject, text: lines.join('\n'), system: true })
+  ));
+  logger.info('[SLA] 알림 발송', { id: inc.id, to: cfg.alert_recipient });
+  return true;
 }
 
 function listIncidents({ tenantId = 'default', status, channel, severity, page = 1, limit = 30 } = {}) {
@@ -233,13 +258,11 @@ async function checkViolations(tenantId, channel) {
   const ch     = status.find(s => s.channel === channel.toUpperCase());
   if (!ch || ch.totalSent < 10) return; // 표본 부족 시 스킵
 
-  const target = SLA_TARGETS[channel.toUpperCase()] || {};
-
   if (!ch.compliant) {
     createIncident({
       tenantId, channel: ch.channel,
       incidentType: 'high_fail_rate',
-      severity    : ch.successRate < (target.successRate - 2) ? 'critical' : 'warning',
+      severity    : ch.successRate < (ch.slaTarget - 2) ? 'critical' : 'warning',   // 설정한 목표보다 2%p 넘게 낮으면 심각
       title       : `${ch.channel} 성공률 SLA 미달`,
       detail      : `현재 ${ch.successRate}% < 목표 ${ch.slaTarget}%`,
       metricValue : ch.successRate,

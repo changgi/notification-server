@@ -57,7 +57,7 @@ function setupEventHandlers() {
     eventBus.register(event, 'sla-snapshot', async (payload) => {
       if (!payload.channel) return;
       const sla = require('../sla/slaService');
-      for (let i = 0; i < (payload.count || 1); i++) sla.recordSnapshot(payload.tenantId || 'default', payload.channel, { success });
+      for (let i = 0; i < (payload.count || 1); i++) sla.recordSnapshot(payload.tenantId || 'default', payload.channel, { success, latencyMs: payload.latencyMs || 0 });
     });
   }
 

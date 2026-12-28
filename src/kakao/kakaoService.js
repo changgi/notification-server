@@ -3,6 +3,9 @@ const axios   = require('axios');
 const crypto  = require('crypto');
 const logger  = require('../utils/logger');
 const { assertNotBlocked } = require('../services/optOutGate');
+const { announceSent } = require('../services/announce');
+const { requireEnv } = require('../services/configError');
+const { measured } = require('../providerrouter/measure');
 
 const KAKAO_BASE = 'https://kakaoapi.aligo.in'; // 알리고 카카오 API (대안: 솔라피, NHN Cloud)
 
@@ -40,15 +43,13 @@ async function getToken() {
  * @param {string} [params.fallbackContent] - 대체 SMS 내용 (없으면 템플릿 내용 사용)
  */
 async function sendAlimtalk({ to, templateCode, variables = {}, fallbackSms = true, fallbackContent }) {
+  requireEnv('카카오 알림톡', ['KAKAO_API_KEY', 'KAKAO_USER_ID', 'KAKAO_SENDER_KEY']);
   assertNotBlocked('SMS', to);
   const apiKey     = process.env.KAKAO_API_KEY;
   const userId     = process.env.KAKAO_USER_ID;
   const senderKey  = process.env.KAKAO_SENDER_KEY;
   const senderPhone = process.env.KAKAO_SENDER_PHONE;
 
-  if (!apiKey || !userId || !senderKey) {
-    throw new Error('카카오 환경변수 미설정 (KAKAO_API_KEY, KAKAO_USER_ID, KAKAO_SENDER_KEY)');
-  }
 
   const { token, ts } = await getToken();
 
@@ -92,6 +93,7 @@ async function sendAlimtalk({ to, templateCode, variables = {}, fallbackSms = tr
     throw new Error(`알림톡 발송 실패: [${res.data.code}] ${res.data.message}`);
   }
 
+  announceSent('KAKAO', to);
   logger.info('카카오 알림톡 발송 성공', { to, templateCode, mid: res.data.mid });
 
   return {
@@ -111,15 +113,13 @@ async function sendAlimtalk({ to, templateCode, variables = {}, fallbackSms = tr
  * @param {boolean} fallbackSms
  */
 async function sendAlimtalkBulk({ messages, templateCode, fallbackSms = true }) {
+  requireEnv('카카오 알림톡', ['KAKAO_API_KEY', 'KAKAO_USER_ID', 'KAKAO_SENDER_KEY']);
   assertNotBlocked('SMS', messages.map(m => m.to));
   const apiKey     = process.env.KAKAO_API_KEY;
   const userId     = process.env.KAKAO_USER_ID;
   const senderKey  = process.env.KAKAO_SENDER_KEY;
   const senderPhone = process.env.KAKAO_SENDER_PHONE;
 
-  if (!apiKey || !userId || !senderKey) {
-    throw new Error('카카오 환경변수 미설정');
-  }
 
   const { token, ts } = await getToken();
 
@@ -153,6 +153,7 @@ async function sendAlimtalkBulk({ messages, templateCode, fallbackSms = true }) 
     throw new Error(`대량 알림톡 발송 실패: ${res.data.message}`);
   }
 
+  announceSent('KAKAO', messages.map(m => m.to));
   logger.info('카카오 알림톡 대량 발송 성공', { count: messages.length, mid: res.data.mid });
 
   return {
@@ -175,6 +176,7 @@ async function sendAlimtalkBulk({ messages, templateCode, fallbackSms = true }) 
  * @param {Array}  [params.buttons]  - 버튼 배열 [{name, type, linkMobile, linkPc}]
  */
 async function sendFriendtalk({ to, content, imageUrl, buttons = [] }) {
+  requireEnv('카카오 알림톡', ['KAKAO_API_KEY', 'KAKAO_USER_ID', 'KAKAO_SENDER_KEY']);
   assertNotBlocked('SMS', to);
   const apiKey      = process.env.KAKAO_API_KEY;
   const userId      = process.env.KAKAO_USER_ID;
@@ -215,6 +217,7 @@ async function sendFriendtalk({ to, content, imageUrl, buttons = [] }) {
     throw new Error(`친구톡 발송 실패: ${res.data.message}`);
   }
 
+  announceSent('KAKAO', to);
   logger.info('카카오 친구톡 발송 성공', { to, mid: res.data.mid });
   return { provider: 'kakao_friendtalk', mid: res.data.mid };
 }
@@ -247,7 +250,10 @@ async function getAlimtalkStatus(mid) {
   return res.data;
 }
 
+// 발송사별 성공·실패·지연을 집계한다
 module.exports = {
-  sendAlimtalk, sendAlimtalkBulk,
-  sendFriendtalk, getTemplateList, getAlimtalkStatus,
+  sendAlimtalk:     (p) => measured('KAKAO', 'kakao_alimtalk', () => sendAlimtalk(p)),
+  sendAlimtalkBulk: (p) => measured('KAKAO', 'kakao_alimtalk', () => sendAlimtalkBulk(p)),
+  sendFriendtalk:   (p) => measured('KAKAO', 'kakao_friendtalk', () => sendFriendtalk(p)),
+  getTemplateList, getAlimtalkStatus,
 };

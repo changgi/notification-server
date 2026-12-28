@@ -3,7 +3,8 @@ const express = require('express');
 const router  = express.Router();
 const { sendAlimtalk, sendAlimtalkBulk, sendFriendtalk, getTemplateList, getAlimtalkStatus } = require('../kakao/kakaoService');
 const { logRepo }   = require('../db/repository');
-const { isBlocked } = require('../blocklist/blocklistService');
+const { isOptedOut } = require('../services/optOutGate');
+const { checkSend } = require('../middlewares/sendGuard');
 const { recordFailure } = require('../alerts/alertService');
 const { dryRunMiddleware, skipIfDryRun } = require('../middlewares/dryRun');
 const { requireApiKey } = require('../auth/apiKeyAuth');
@@ -25,10 +26,9 @@ router.post('/alimtalk', async (req, res) => {
     return res.status(400).json({ success: false, message: 'to, templateCode 필드는 필수입니다' });
   }
 
-  // 수신거부 체크
-  if (isBlocked(to, 'SMS')) {
-    return res.status(403).json({ success: false, message: '수신거부 처리된 수신자입니다', blocked: [to] });
-  }
+  // 수신거부(차단 목록·구독 해지·반송) + 일간 한도 + 사용량 한도 — 문자·이메일 발송과 같은 관문
+  const denied = checkSend('KAKAO', to);
+  if (denied) return res.status(denied.status).json(denied.body);
 
   const logId = logRepo.create({
     type: 'SMS', provider: 'kakao_alimtalk', recipient: to,
@@ -44,7 +44,7 @@ router.post('/alimtalk', async (req, res) => {
     logRepo.updateResult(logId, { status: 'failed', errorMsg: err.message });
     await recordFailure({ type: 'SMS', provider: 'kakao_alimtalk', recipient: to, errorMsg: err.message, logId });
     logger.error('알림톡 발송 실패', { error: err.message });
-    res.status(500).json({ success: false, message: err.message, logId });
+    res.status(err.status || 500).json({ success: false, code: err.code, message: err.message, logId });
   }
 });
 
@@ -72,12 +72,16 @@ router.post('/alimtalk/bulk', async (req, res) => {
   }
 
   // 수신거부 필터링
-  const blocked  = messages.filter(m => isBlocked(m.to, 'SMS'));
-  const filtered = messages.filter(m => !isBlocked(m.to, 'SMS'));
+  const blocked  = messages.filter(m => isOptedOut(m.to, 'SMS'));
+  const filtered = messages.filter(m => !isOptedOut(m.to, 'SMS'));
 
   if (filtered.length === 0) {
     return res.status(403).json({ success: false, message: '모든 수신자가 수신거부 상태입니다', blocked: blocked.map(m => m.to) });
   }
+
+  // 남은 수신자 수로 일간 한도·사용량 한도를 확인한다
+  const denied = checkSend('KAKAO', filtered.map(m => m.to));
+  if (denied) return res.status(denied.status).json(denied.body);
 
   const db = require('../db/database');
   const logIds = db.transaction(msgs =>
@@ -95,7 +99,7 @@ router.post('/alimtalk/bulk', async (req, res) => {
   } catch (err) {
     db.transaction(ids => ids.forEach(id => logRepo.updateResult(id, { status: 'failed', errorMsg: err.message })))(logIds);
     await recordFailure({ type: 'SMS', provider: 'kakao_alimtalk', recipient: `${filtered.length}건`, errorMsg: err.message, logId: logIds[0] });
-    res.status(500).json({ success: false, message: err.message, logIds });
+    res.status(err.status || 500).json({ success: false, code: err.code, message: err.message, logIds });
   }
 });
 
@@ -109,9 +113,8 @@ router.post('/friendtalk', async (req, res) => {
   const { to, content, imageUrl, buttons } = req.body;
   if (!to || !content) return res.status(400).json({ success: false, message: 'to, content 필드 필수' });
 
-  if (isBlocked(to, 'SMS')) {
-    return res.status(403).json({ success: false, message: '수신거부 처리된 수신자입니다', blocked: [to] });
-  }
+  const denied = checkSend('KAKAO', to);
+  if (denied) return res.status(denied.status).json(denied.body);
 
   const logId = logRepo.create({ type: 'SMS', provider: 'kakao_friendtalk', recipient: to, content });
 
@@ -121,7 +124,7 @@ router.post('/friendtalk', async (req, res) => {
     res.json({ success: true, message: '친구톡 발송 완료', data: { ...result, logId } });
   } catch (err) {
     logRepo.updateResult(logId, { status: 'failed', errorMsg: err.message });
-    res.status(500).json({ success: false, message: err.message, logId });
+    res.status(err.status || 500).json({ success: false, code: err.code, message: err.message, logId });
   }
 });
 

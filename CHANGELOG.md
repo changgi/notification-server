@@ -99,6 +99,11 @@ GitHub 공개 준비. 서버를 실제로 띄우고 테스트·정적 점검 도
 - 의존성: `nodemailer` 6 → 11, `multer` 1 → 2 (권고 해소). **Node.js 20 이상 필요**
 
 ### Changed
+- 알림톡·친구톡·대량 SMS 발송이 사용량·SLA·분석에 집계되고, 알림톡·친구톡도 수신거부(구독 해지·반송)·사용량 한도·테넌트 일간 한도(`dailyLimitKakao`)를 확인한다
+- 테넌트 일간 한도 계산에서 알림톡을 SMS 와 분리했다 (알림톡은 KAKAO 한도, SMS 한도에서는 제외)
+- 다이제스트·정기 내보내기·야간 정리의 시각을 `SCHEDULE_TIMEZONE` (기본 `Asia/Seoul`) 으로 해석한다. 정기 내보내기가 주기(매일·매주·매월)를 지킨다
+- 과금 v2: 성공한 발송만 청구, 알림톡은 알림톡 단가로 계산, 금액은 원 단위 반올림, 엔터프라이즈는 보낸 만큼 청구. 플랜 변경·크레딧 지급·사용량 수동 기록은 운영자 키 전용
+- 카카오 설정이 없으면 503 `NOT_CONFIGURED`
 - 직접 발송 API 가 테넌트 일일 한도를 확인한다 (초과 시 429 `QUOTA_EXCEEDED`)
 - 키 발급: `scopes` 는 배열·문자열 모두 받고, 응답의 정식 필드는 `data.key` (`rawKey` 는 호환용으로 유지)
 - 템플릿 API 가 `channel`/`body` 를 `type`/`content` 의 별칭으로 받는다. `PATCH /api/templates/:id` 추가
@@ -109,10 +114,12 @@ GitHub 공개 준비. 서버를 실제로 띄우고 테스트·정적 점검 도
 - 배포 잡은 저장소 변수 `DEPLOY_ENABLED=true` 일 때만 실행, 서버 주소는 변수로 분리
 
 ### Added
+- 발송사별 성공·실패·지연 집계(`/api/providers/metrics`, `/health`), API 게이트웨이 라우트별 호출 수·오류 수·응답 시간과 요청 기록(`/api/gateway`), SLA 평균 전송 시간, SLA 위반 알림(`alertRecipient`)
+- 환경 변수 `SCHEDULE_TIMEZONE`, `GATEWAY_METRICS`, `GATEWAY_LOG_RETENTION_DAYS`
 - 검증 도구: `npm run verify` (= `check` · `lint` · `check:sql` · `check:docs` · `test` · `smoke`)
   - `check:sql` — 코드의 모든 SQL 을 실제 스키마에 대해 준비해 본다 (조건부로 조립되는 쿼리의 없는 컬럼도 잡도록 보강)
   - `check:docs` — 문서·SDK·CLI·관리 화면의 경로와 환경 변수 이름을 실제 코드와 대조한다
-- 테스트 298 → 565 (전부 통과). 실제 Redis 로 큐 모드를 확인하는 `queue.redis.test.js` 추가. Node 20·22 에서 확인. 서버를 실제 프로세스로 띄우는 `process.e2e.test.js` 추가 실제 스키마를 쓰는 테스트 환경(`tests/helpers/`),
+- 테스트 298 → 605 (전부 통과). 집계·한도·시간대를 확인하는 `metrics.test.js`, 청구 금액을 확인하는 `billing.test.js` 추가. 실제 Redis 로 큐 모드를 확인하는 `queue.redis.test.js` 추가. Node 20·22 에서 확인. 서버를 실제 프로세스로 띄우는 `process.e2e.test.js` 추가 실제 스키마를 쓰는 테스트 환경(`tests/helpers/`),
   전송 계층만 대체하는 `delivery.test.js`, 로컬 SMTP 서버로 실제 전송하는 `smtp.e2e.test.js`,
   테넌트 조회 누출 전수 검사 `tenantLeak.test.js`, `security.test.js`, `ownership.test.js`, `ssrf.test.js`, `jobScheduler.test.js`
 - `GET /` 서버 정보, `GET /api/contacts/groups/:id/members`, `POST /api/contacts/groups/:id/broadcast`

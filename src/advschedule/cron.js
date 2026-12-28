@@ -82,4 +82,4 @@ function nextCron(expr, from = new Date(), timeZone) {
   return null;
 }
 
-module.exports = { parseCron, nextCron, isValidTimeZone };
+module.exports = { parseCron, nextCron, isValidTimeZone, partsIn };
