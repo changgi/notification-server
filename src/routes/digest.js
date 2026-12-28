@@ -76,7 +76,7 @@ router.delete('/:id', (req, res) => {
  */
 router.post('/:id/queue', async (req, res) => {
   try {
-    const result = await queueItem({ tenantId: req.tenantId, configId: parseInt(req.params.id), ...req.body });
+    const result = await queueItem({ ...req.body, tenantId: req.tenantId, configId: parseInt(req.params.id) })   // 경로의 값이 본문보다 우선;
     res.status(201).json({ success: true, data: result });
   } catch (err) {
     res.status(400).json({ success: false, message: err.message });

@@ -167,11 +167,26 @@ function deleteGroup(id) {
   db.close();
 }
 
-function addContactsToGroup(groupId, contactIds) {
+/**
+ * 그룹에 연락처를 넣는다. 그룹과 같은 테넌트의 연락처만 들어간다.
+ * (이전에는 번호만 맞으면 다른 테넌트의 연락처도 들어가, 그룹 구성원 조회로 남의 주소를 읽을 수 있었다)
+ * @returns {number} 실제로 들어간(이미 있던 것 포함) 연락처 수
+ */
+function addContactsToGroup(groupId, contactIds, tenantId) {
   const db = getDb();
-  const st = db.prepare('INSERT OR IGNORE INTO contact_group_members(group_id,contact_id) VALUES(?,?)');
-  db.transaction(ids => ids.forEach(cid => st.run(groupId, cid)))(contactIds);
+  const group = db.prepare('SELECT tenant_id FROM contact_groups WHERE id=?').get(groupId);
+  if (!group || (tenantId && group.tenant_id !== tenantId)) { db.close(); return 0; }
+  const own = db.prepare('SELECT id FROM contacts WHERE id=? AND tenant_id=?');
+  const st  = db.prepare('INSERT OR IGNORE INTO contact_group_members(group_id,contact_id) VALUES(?,?)');
+  let added = 0;
+  db.transaction(ids => ids.forEach(cid => {
+    const id = Number(cid);
+    if (!Number.isInteger(id) || !own.get(id, group.tenant_id)) return;
+    st.run(groupId, id);
+    added++;
+  }))(contactIds);
   db.close();
+  return added;
 }
 
 function removeContactFromGroup(groupId, contactId) {
@@ -180,14 +195,21 @@ function removeContactFromGroup(groupId, contactId) {
   db.close();
 }
 
-function getGroupRecipients(groupId) {
+/**
+ * 그룹의 수신자 목록.
+ * tenantId 를 주면 그 테넌트의 그룹일 때만 돌려준다 — 요청 본문에 적힌 그룹 번호(예약·A/B 테스트의 groupIds)는
+ * 경로의 소유권 검사를 거치지 않으므로 여기서 확인한다.
+ * 그룹과 테넌트가 다른 연락처(이전 버전에서 섞여 들어간 것)는 항상 제외한다.
+ */
+function getGroupRecipients(groupId, tenantId) {
   const db = getDb();
   const r  = db.prepare(`
     SELECT c.address AS recipient, c.channel, c.name, c.variables
     FROM contact_group_members cgm
-    JOIN contacts c ON c.id = cgm.contact_id
-    WHERE cgm.group_id = ? AND c.is_active = 1
-  `).all(groupId);
+    JOIN contact_groups cg ON cg.id = cgm.group_id
+    JOIN contacts c ON c.id = cgm.contact_id AND c.tenant_id = cg.tenant_id
+    WHERE cgm.group_id = ? AND c.is_active = 1 AND (? IS NULL OR cg.tenant_id = ?)
+  `).all(groupId, tenantId || null, tenantId || null);
   db.close();
   return r.map(x => ({ ...x, variables: tryParse(x.variables, {}) }));
 }
@@ -198,11 +220,11 @@ function getGroupRecipients(groupId) {
  * @param {number[]} groupIds
  * @param {string} channel  EMAIL|SMS|KAKAO
  */
-function groupsToRecipients(groupIds, channel = 'EMAIL') {
+function groupsToRecipients(groupIds, channel = 'EMAIL', tenantId) {
   const seen = new Set();
   const out  = [];
   groupIds.forEach(gid => {
-    getGroupRecipients(gid).forEach(r => {
+    getGroupRecipients(Number(gid), tenantId).forEach(r => {
       if (r.channel.toUpperCase() !== channel.toUpperCase()) return;
       if (seen.has(r.recipient)) return;
       seen.add(r.recipient);

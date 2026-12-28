@@ -82,7 +82,7 @@ router.post('/:id/start', async (req, res) => {
   if (!recipients?.length && groupIds?.length) {
     if (!channel) return res.status(400).json({ success: false, message: 'groupIds 사용 시 channel 필수' });
     try {
-      recipients = groupsToRecipients(groupIds, channel);
+      recipients = groupsToRecipients(groupIds, channel, req.tenantId);   // 자기 테넌트의 그룹만
     } catch (err) {
       return res.status(400).json({ success: false, message: err.message });
     }

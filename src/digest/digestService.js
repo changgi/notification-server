@@ -144,7 +144,8 @@ function deleteConfig(id) {
 async function queueItem({ tenantId = 'default', configId, recipient, title, body,
   category = 'general', priority = 0, metadata }) {
   const db  = getDb();
-  const cfg = db.prepare('SELECT * FROM digest_configs WHERE id=? AND is_active=1').get(configId);
+  // 자기 테넌트의 설정에만 넣을 수 있다
+  const cfg = db.prepare('SELECT * FROM digest_configs WHERE id=? AND tenant_id=? AND is_active=1').get(configId, tenantId);
   if (!cfg) { db.close(); throw new Error(`다이제스트 설정 #${configId} 없음`); }
 
   const id = db.prepare(`

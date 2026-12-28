@@ -76,6 +76,13 @@ async function runImport({
   mapping = {}, duplicateStrategy = 'skip',
   defaultChannel = 'EMAIL', segmentId,
 }) {
+  // 가져온 연락처를 넣을 세그먼트는 자기 테넌트의 것이어야 한다 (본문의 번호는 경로의 소유권 검사를 거치지 않는다)
+  if (segmentId !== undefined && segmentId !== null) {
+    const dbc = getDb();
+    const seg = dbc.prepare('SELECT id FROM segments WHERE id=? AND tenant_id=?').get(Number(segmentId), tenantId);
+    dbc.close();
+    if (!seg) { const err = new Error('segmentId 에 해당하는 세그먼트가 없습니다'); err.status = 400; throw err; }
+  }
   if (!name)    throw new Error('name 필수');
   if (!rawData) throw new Error('rawData 필수');
 

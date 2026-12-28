@@ -17,7 +17,7 @@ function resolveRecipients(schedule) {
     return list.flatMap(id => require('../segment/segmentService').getRecipients(Number(id), { tenantId: schedule.tenant_id, channel }));
   }
   if (type === 'group') {
-    return list.flatMap(id => require('../contacts/contactService').getGroupRecipients(Number(id))
+    return list.flatMap(id => require('../contacts/contactService').getGroupRecipients(Number(id), schedule.tenant_id || 'default')
       .filter(m => m.channel === channel).map(m => m.recipient));
   }
   throw new Error(`지원하지 않는 수신자 유형: ${type}`);

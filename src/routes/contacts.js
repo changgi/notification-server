@@ -79,8 +79,8 @@ router.post('/groups/:id/members', (req, res) => {
   const { contactIds } = req.body;
   if (!Array.isArray(contactIds)||!contactIds.length)
     return res.status(400).json({ success:false, message:'contactIds 배열 필수' });
-  addContactsToGroup(parseInt(req.params.id), contactIds);
-  res.json({ success:true, message:`${contactIds.length}명 추가됨` });
+  const added = addContactsToGroup(parseInt(req.params.id), contactIds, req.tenantId);
+  res.json({ success:true, message:`${added}명 추가됨`, added, skipped: contactIds.length - added });
 });
 
 // DELETE /api/contacts/groups/:id/members/:contactId
@@ -91,13 +91,13 @@ router.delete('/groups/:id/members/:contactId', (req, res) => {
 
 // GET /api/contacts/groups/:id/recipients — 브로드캐스트 수신자용
 router.get('/groups/:id/recipients', (req, res) => {
-  const r = getGroupRecipients(parseInt(req.params.id));
+  const r = getGroupRecipients(parseInt(req.params.id), req.tenantId);
   res.json({ success:true, data:r, count:r.length });
 });
 
 // GET /api/contacts/groups/:id/members — 그룹에 속한 연락처 (관리 화면용)
 router.get('/groups/:id/members', (req, res) => {
-  const members = getGroupRecipients(parseInt(req.params.id)).map(m => ({
+  const members = getGroupRecipients(parseInt(req.params.id), req.tenantId).map(m => ({
     name: m.name, channel: m.channel, address: m.recipient,
     email: m.channel === 'EMAIL' ? m.recipient : null,
     phone: m.channel === 'EMAIL' ? null : m.recipient,
@@ -117,7 +117,7 @@ router.post('/groups/:id/broadcast', (req, res) => {
     return res.status(400).json({ success:false, message:'draft 상태에서만 수신자 추가 가능' });
 
   const channel = String(req.body.channel || campaign.type || '').toUpperCase();
-  const recipients = getGroupRecipients(parseInt(req.params.id))
+  const recipients = getGroupRecipients(parseInt(req.params.id), req.tenantId)
     .filter(m => !channel || m.channel === channel)
     .map(m => ({ recipient: m.recipient, variables: { name: m.name, ...m.variables } }));
   if (!recipients.length)

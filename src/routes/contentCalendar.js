@@ -50,7 +50,7 @@ router.delete('/:entryId', (req, res) => {
 
 router.post('/:entryId/recurrence', (req, res) => {
   try {
-    const result = createRecurrence({ tenantId: req.tenantId, entryId: req.params.entryId, ...req.body });
+    const result = createRecurrence({ ...req.body, tenantId: req.tenantId, entryId: req.params.entryId });
     res.json({ success: true, data: result });
   } catch (err) { res.status(err.status || 400).json({ success: false, message: err.message }); }
 });

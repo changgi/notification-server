@@ -30,7 +30,7 @@ router.get('/:identifier', (req, res) => {
  */
 router.put('/:identifier', (req, res) => {
   try {
-    const p = upsertProfile({ tenantId: req.tenantId, identifier: req.params.identifier, ...req.body });
+    const p = upsertProfile({ ...req.body, tenantId: req.tenantId, identifier: req.params.identifier });
     res.json({ success: true, data: p });
   } catch (err) {
     res.status(400).json({ success: false, message: err.message });
