@@ -7,7 +7,6 @@ const fs = require('fs');
 require('../src/db/database');   // 기본 표 생성
 const Database = require('../src/db/connection');
 const DB_PATH = require('../src/db/dbPath');
-const RealDatabase = require('better-sqlite3');
 
 test('같은 DB 파일은 몇 번을 열어도 한 연결을 쓴다', () => {
   const a = new Database(DB_PATH);
@@ -72,9 +71,4 @@ test('서비스 모듈은 better-sqlite3 를 직접 열지 않고 공유 연결�
   expect(offenders).toEqual([]);
 });
 
-test('연결을 새로 여는 것보다 훨씬 빠르다 (조회 300번)', () => {
-  const time = (fn) => { const t = process.hrtime.bigint(); for (let i = 0; i < 300; i++) fn(); return Number(process.hrtime.bigint() - t) / 1e6; };
-  const fresh  = time(() => { const d = new RealDatabase(DB_PATH); d.prepare('SELECT COUNT(*) AS c FROM send_logs').get(); d.close(); });
-  const shared = time(() => { const d = new Database(DB_PATH); d.prepare('SELECT COUNT(*) AS c FROM send_logs').get(); d.close(); });
-  expect(shared).toBeLessThan(fresh / 5);
-});
+// 속도 자체는 여기서 재지 않는다 (기계 상태에 따라 흔들린다). `npm run bench` 와 docs/03-INFRASTRUCTURE.md 1.3절 참고.
