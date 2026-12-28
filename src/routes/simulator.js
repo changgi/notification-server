@@ -52,9 +52,9 @@ router2.get('/widgets/:widgetId/data', (req, res) => {
 
 router2.post('/widgets', (req, res) => {
   try {
-    const w = createWidget({ tenantId: req.tenantId, ...req.body });
+    const w = createWidget({ ...req.body, tenantId: req.tenantId, allowCustomSql: require('../utils/readOnlySql').mayUseCustomSql(req) });
     res.status(201).json({ success: true, data: w });
-  } catch (err) { res.status(400).json({ success: false, message: err.message }); }
+  } catch (err) { res.status(err.status || 400).json({ success: false, message: err.message }); }
 });
 
 router2.delete('/widgets/:widgetId', (req, res) => {

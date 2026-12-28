@@ -71,6 +71,15 @@ function initCalendarTables() {
   logger.info('[ContentCalendar] 테이블 초기화 완료');
 }
 
+function badRequest(message) { const err = new Error(message); err.status = 400; return err; }
+
+/** 날짜 값을 ISO 문자열로 맞춘다 (저장 형식이 같아야 문자열 비교·충돌 계산이 맞는다). 날짜가 아니면 400. */
+function toIso(value, field) {
+  const d = new Date(value);
+  if (value === null || value === '' || typeof value === 'boolean' || Number.isNaN(d.getTime())) throw badRequest(`${field} 는 날짜여야 합니다 (예: 2026-03-01T09:00:00+09:00)`);
+  return d.toISOString();
+}
+
 // ── 항목 CRUD ─────────────────────────────────────────────────────
 function listEntries({
   tenantId = 'default', year, month, channel, status,
@@ -84,15 +93,26 @@ function listEntries({
   const conds  = ['tenant_id=?'];
   const params = [tenantId];
 
+  // 일정 시각은 '2031-01-31T09:00:00.000Z' 형태의 문자열이다.
+  // 'YYYY-MM-31' 이나 날짜만 있는 to 와 그대로 비교하면 마지막 날의 일정이 빠진다 → 다음 날 0시 "미만"으로 비교한다.
   if (year && month) {
-    const start = `${year}-${String(month).padStart(2,'0')}-01`;
-    const end   = `${year}-${String(month).padStart(2,'0')}-31`;
-    conds.push('scheduled_at >= ?', 'scheduled_at <= ?');
-    params.push(start, end);
+    const y = parseInt(year, 10), m = parseInt(month, 10);
+    if (!(y >= 1970 && y <= 9999 && m >= 1 && m <= 12)) throw badRequest('year, month 값이 올바르지 않습니다');
+    conds.push('scheduled_at >= ?', 'scheduled_at < ?');
+    params.push(new Date(Date.UTC(y, m - 1, 1)).toISOString(), new Date(Date.UTC(y, m, 1)).toISOString());
   } else if (from) {
-    conds.push('scheduled_at >= ?'); params.push(from);
+    conds.push('scheduled_at >= ?'); params.push(String(from));
   }
-  if (to)      { conds.push('scheduled_at <= ?'); params.push(to); }
+  if (to) {
+    if (/^\d{4}-\d{2}-\d{2}$/.test(String(to))) {
+      const next = new Date(`${to}T00:00:00.000Z`);
+      if (Number.isNaN(next.getTime())) throw badRequest('to 날짜가 올바르지 않습니다');
+      next.setUTCDate(next.getUTCDate() + 1);
+      conds.push('scheduled_at < ?'); params.push(next.toISOString());
+    } else {
+      conds.push('scheduled_at <= ?'); params.push(String(to));
+    }
+  }
   if (channel) { conds.push('channel=?');          params.push(channel.toUpperCase()); }
   if (status)  { conds.push('status=?');           params.push(status); }
 
@@ -117,8 +137,10 @@ function createEntry({
   scheduledAt, endAt, color = '#6c63ff', tags = [],
   assignedTo, notes, linkedCampaign, createdBy = 'api',
 }) {
-  if (!title)       throw new Error('title 필수');
-  if (!scheduledAt) throw new Error('scheduledAt 필수');
+  if (!title)       throw badRequest('title 필수');
+  if (!scheduledAt) throw badRequest('scheduledAt 필수');
+  scheduledAt = toIso(scheduledAt, 'scheduledAt');
+  if (endAt) endAt = toIso(endAt, 'endAt');
 
   const entryId = 'cal_' + crypto.randomBytes(5).toString('hex');
   const db      = getDb();
@@ -135,8 +157,7 @@ function createEntry({
   const entry = db.prepare('SELECT * FROM cal_entries WHERE entry_id=?').get(entryId);
   db.close();
 
-  // 충돌 감지
-  setImmediate(() => detectConflicts(tenantId, entryId));
+  detectConflicts(tenantId, entryId);
 
   return _parse(entry);
 }
@@ -150,19 +171,28 @@ function updateEntry(entryId, updates) {
   const sets = []; const vals = [];
   allowed.forEach(f => {
     const jk = f.replace(/_([a-z])/g, (_, c) => c.toUpperCase());
-    const v  = updates[jk] !== undefined ? updates[jk] : updates[f];
-    if (v !== undefined) { sets.push(`${f}=?`); vals.push(typeof v === 'object' ? JSON.stringify(v) : v); }
+    let v    = updates[jk] !== undefined ? updates[jk] : updates[f];
+    if (v === undefined) return;
+    if ((f === 'scheduled_at' || (f === 'end_at' && v)) ) {
+      try { v = toIso(v, jk); } catch (err) { db.close(); throw err; }
+    }
+    if (f === 'channel') v = String(v).toUpperCase();
+    sets.push(`${f}=?`); vals.push(v !== null && typeof v === 'object' ? JSON.stringify(v) : v);
   });
   sets.push('updated_at=?'); vals.push(new Date().toISOString());
   if (sets.length > 1) db.prepare(`UPDATE cal_entries SET ${sets.join(',')} WHERE entry_id=?`).run(...vals, entryId);
   const result = db.prepare('SELECT * FROM cal_entries WHERE entry_id=?').get(entryId);
+  // 시각·채널·대상·상태가 바뀌면 충돌이 달라진다. 이 일정이 걸린 미해결 충돌을 지우고 다시 계산한다.
+  db.prepare('DELETE FROM cal_conflicts WHERE resolved=0 AND (entry_id_a=? OR entry_id_b=?)').run(entryId, entryId);
   db.close();
+  if (!['cancelled', 'sent'].includes(result.status)) detectConflicts(result.tenant_id, entryId);
   return _parse(result);
 }
 
 function deleteEntry(entryId) {
   const db = getDb();
   db.prepare('DELETE FROM cal_entries WHERE entry_id=?').run(entryId);
+  db.prepare('DELETE FROM cal_conflicts WHERE entry_id_a=? OR entry_id_b=?').run(entryId, entryId);
   db.close();
 }
 
@@ -205,7 +235,7 @@ function getConflicts(tenantId = 'default', { resolved = false } = {}) {
     JOIN cal_entries b ON b.entry_id=cc.entry_id_b
     WHERE cc.tenant_id=? AND cc.resolved=?
     ORDER BY cc.created_at DESC LIMIT 50
-  `).all(tenantId, resolved ? 1 : 0);
+  `).all(tenantId, (resolved === true || resolved === 'true' || resolved === '1') ? 1 : 0);   // 쿼리 문자열 'false' 는 거짓이다
   db.close();
   return rows;
 }
@@ -217,24 +247,42 @@ function resolveConflict(conflictId) {
 }
 
 // ── 반복 일정 생성 ────────────────────────────────────────────────
+const RECURRENCE_RULES = ['daily', 'weekly', 'monthly'];
+
+/** base 에서 n 번째 반복 시각 (UTC 기준). 매월 반복은 없는 날짜(2월 31일 등)를 그 달의 말일로 맞춘다. */
+function nthOccurrence(base, rule, step) {
+  const next = new Date(base);
+  if (rule === 'daily')  next.setUTCDate(next.getUTCDate() + step);
+  if (rule === 'weekly') next.setUTCDate(next.getUTCDate() + 7 * step);
+  if (rule === 'monthly') {
+    const day = base.getUTCDate();
+    next.setUTCDate(1);
+    next.setUTCMonth(base.getUTCMonth() + step);
+    const lastDay = new Date(Date.UTC(next.getUTCFullYear(), next.getUTCMonth() + 1, 0)).getUTCDate();
+    next.setUTCDate(Math.min(day, lastDay));
+  }
+  return next;
+}
+
 function createRecurrence({ tenantId = 'default', entryId, rule, intervalVal = 1, daysOfWeek, endDate, maxOccurrences = 12 }) {
+  if (!RECURRENCE_RULES.includes(rule)) throw badRequest(`rule 은 ${RECURRENCE_RULES.join(', ')} 중 하나여야 합니다`);
+  if (!Number.isInteger(intervalVal) || intervalVal < 1) throw badRequest('intervalVal 은 1 이상의 정수여야 합니다');
+  if (!Number.isInteger(maxOccurrences) || maxOccurrences < 1) throw badRequest('maxOccurrences 는 1 이상의 정수여야 합니다');
+  if (endDate !== undefined && endDate !== null && !/^\d{4}-\d{2}-\d{2}$/.test(String(endDate))) throw badRequest('endDate 는 YYYY-MM-DD 형식이어야 합니다');
+
   const db    = getDb();
-  const base  = db.prepare('SELECT * FROM cal_entries WHERE entry_id=?').get(entryId);
-  if (!base) { db.close(); throw new Error('항목 없음'); }
+  const base  = db.prepare('SELECT * FROM cal_entries WHERE entry_id=? AND tenant_id=?').get(entryId, tenantId);
+  db.close();
+  if (!base) { const err = new Error('항목 없음'); err.status = 404; throw err; }
 
   const baseDate = new Date(base.scheduled_at);
   const instances = [];
 
   for (let i = 1; i <= Math.min(maxOccurrences, 52); i++) {
-    const next = new Date(baseDate);
-    if (rule === 'daily')   next.setDate(next.getDate() + intervalVal * i);
-    else if (rule === 'weekly') next.setDate(next.getDate() + 7 * intervalVal * i);
-    else if (rule === 'monthly') next.setMonth(next.getMonth() + intervalVal * i);
-    else break;
-
+    const next = nthOccurrence(baseDate, rule, intervalVal * i);
     if (endDate && next.toISOString().slice(0,10) > endDate) break;
 
-    const newId = createEntry({
+    const created = createEntry({
       tenantId, title: base.title, description: base.description,
       channel: base.channel, contentType: base.content_type,
       templateId: base.template_id, segmentId: base.segment_id,
@@ -242,12 +290,13 @@ function createRecurrence({ tenantId = 'default', entryId, rule, intervalVal = 1
       color: base.color, tags: tryParse(base.tags, []),
       createdBy: 'recurrence',
     });
-    instances.push(newId.entry_id);
+    instances.push(created.entry_id);
   }
 
-  db.prepare('INSERT INTO cal_recurrence(tenant_id,entry_id,rule,interval_val,days_of_week,end_date,max_occurrences,generated) VALUES(?,?,?,?,?,?,?,?)')
+  const db2 = getDb();
+  db2.prepare('INSERT INTO cal_recurrence(tenant_id,entry_id,rule,interval_val,days_of_week,end_date,max_occurrences,generated) VALUES(?,?,?,?,?,?,?,?)')
     .run(tenantId, entryId, rule, intervalVal, daysOfWeek ? JSON.stringify(daysOfWeek) : null, endDate || null, maxOccurrences, instances.length);
-  db.close();
+  db2.close();
 
   return { rule, generated: instances.length, instances };
 }
@@ -267,8 +316,8 @@ function getStats(tenantId = 'default') {
   `).get(tenantId);
   const upcoming = db.prepare(`
     SELECT * FROM cal_entries WHERE tenant_id=? AND status='planned'
-      AND scheduled_at > datetime('now') ORDER BY scheduled_at ASC LIMIT 5
-  `).all(tenantId);
+      AND scheduled_at > ? ORDER BY scheduled_at ASC LIMIT 5
+  `).all(tenantId, new Date().toISOString());
   const conflicts = db.prepare("SELECT COUNT(*) AS cnt FROM cal_conflicts WHERE tenant_id=? AND resolved=0").get(tenantId).cnt;
   db.close();
   return { ...row, upcoming: upcoming.map(_parse), unresolved_conflicts: conflicts };

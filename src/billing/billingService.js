@@ -70,7 +70,10 @@ function listPlans(tenantId = 'default') {
 }
 
 function setPlan({ tenantId = 'default', channel, unitPrice, freeTier = 0, currency = 'KRW' }) {
-  if (!channel) throw new Error('channel 필수');
+  if (!channel) throw badRequest('channel 필수');
+  if (!BILLING_CHANNELS.includes(String(channel).toUpperCase())) throw badRequest(`channel 은 ${BILLING_CHANNELS.join(', ')} 중 하나여야 합니다`);
+  if (typeof unitPrice !== 'number' || !Number.isFinite(unitPrice) || unitPrice < 0) throw badRequest('unitPrice 는 0 이상의 숫자여야 합니다');
+  if (!Number.isInteger(freeTier) || freeTier < 0) throw badRequest('freeTier 는 0 이상의 정수여야 합니다');
   const db = getDb();
   db.prepare(`
     INSERT INTO billing_plans(tenant_id,channel,unit_price,free_tier,currency)
@@ -91,6 +94,45 @@ function deletePlan(tenantId, channel) {
   db.close();
 }
 
+// ── 사용량·금액 계산 (미리보기와 인보이스가 같은 계산을 쓴다) ─────────
+const BILLING_CHANNELS = ['SMS', 'EMAIL', 'KAKAO', 'ALL'];
+const INVOICE_STATUSES = ['draft', 'issued', 'paid', 'overdue', 'void'];
+const DATE_RE = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
+
+function badRequest(message) { const err = new Error(message); err.status = 400; return err; }
+
+function assertPeriod(periodStart, periodEnd) {
+  if (!periodStart || !periodEnd) throw badRequest('periodStart, periodEnd 필수');
+  if (![periodStart, periodEnd].every(d => typeof d === 'string' && DATE_RE.test(d))) throw badRequest('periodStart, periodEnd 는 YYYY-MM-DD 형식이어야 합니다');
+  if (periodStart > periodEnd) throw badRequest('periodStart 가 periodEnd 보다 늦습니다');
+}
+
+function computeLineItems(db, tenantId, periodStart, periodEnd) {
+  const plans = {};
+  db.prepare('SELECT * FROM billing_plans WHERE tenant_id=? AND is_active=1').all(tenantId)
+    .forEach(p => { plans[p.channel] = p; });
+
+  // 성공한 발송만 센다. 알림톡·친구톡은 이력에 type='SMS', provider='kakao_*' 로 남으므로 KAKAO 로 따로 센다
+  // (이전에는 SMS 에 섞여 SMS 단가로 계산됐고, KAKAO 단가는 쓰이는 일이 없었다)
+  const usage = db.prepare(`
+    SELECT CASE WHEN provider LIKE 'kakao%' THEN 'KAKAO' ELSE UPPER(type) END AS channel, COUNT(*) AS count
+    FROM send_logs
+    WHERE tenant_id=? AND status='success'
+      AND DATE(created_at) >= ? AND DATE(created_at) <= ?
+    GROUP BY 1 ORDER BY 1
+  `).all(tenantId, periodStart, periodEnd);
+
+  return usage.map(u => {
+    const ch       = u.channel || 'UNKNOWN';
+    const plan     = plans[ch] || plans['ALL'];
+    const price    = plan?.unit_price ?? DEFAULT_UNIT_PRICES[ch] ?? 0;
+    const freeTier = plan?.free_tier  ?? 0;
+    const billable = Math.max(0, u.count - freeTier);
+    const amount   = Math.round(billable * price);   // 원 단위
+    return { channel: ch, count: u.count, freeTier, billable, unitPrice: price, amount, currency: plan?.currency || 'KRW' };
+  });
+}
+
 // ── 인보이스 생성 ─────────────────────────────────────────────────
 /**
  * 기간별 사용량에서 인보이스 자동 생성
@@ -100,56 +142,33 @@ function deletePlan(tenantId, channel) {
  * @param {object} [opts]  { taxRate, notes, status }
  */
 async function generateInvoice(tenantId = 'default', periodStart, periodEnd, opts = {}) {
-  if (!periodStart || !periodEnd) throw new Error('periodStart, periodEnd 필수');
+  assertPeriod(periodStart, periodEnd);
+  const taxRate = opts.taxRate ?? 0.1;
+  if (typeof taxRate !== 'number' || !(taxRate >= 0 && taxRate <= 1)) throw badRequest('taxRate 는 0~1 사이의 숫자여야 합니다');
+  const status = opts.status || 'draft';
+  if (!INVOICE_STATUSES.includes(status)) throw badRequest(`status 는 ${INVOICE_STATUSES.join(', ')} 중 하나여야 합니다`);
 
-  const db     = getDb();
-  const plans  = {};
-  db.prepare('SELECT * FROM billing_plans WHERE tenant_id=? AND is_active=1').all(tenantId)
-    .forEach(p => { plans[p.channel] = p; });
+  const db        = getDb();
+  const lineItems = computeLineItems(db, tenantId, periodStart, periodEnd);
+  const subtotal  = lineItems.reduce((s, l) => s + l.amount, 0);
+  const taxAmount = Math.round(subtotal * taxRate);
+  const total     = subtotal + taxAmount;
+  const dueDate   = new Date(Date.now() + 30*86400*1000).toISOString().slice(0,10);
 
-  // 기간 내 send_logs 집계
-  const usage = db.prepare(`
-    SELECT channel, COUNT(*) AS count
-    FROM send_logs
-    WHERE tenant_id=? AND status='success'
-      AND DATE(created_at) >= ? AND DATE(created_at) <= ?
-    GROUP BY channel
-  `).all(tenantId, periodStart, periodEnd);
-
-  const lineItems = usage.map(u => {
-    const ch       = (u.channel || 'UNKNOWN').toUpperCase();
-    const plan     = plans[ch] || plans['ALL'];
-    const price    = plan?.unit_price ?? DEFAULT_UNIT_PRICES[ch] ?? 0;
-    const freeTier = plan?.free_tier  ?? 0;
-    const billable = Math.max(0, u.count - freeTier);
-    const amount   = billable * price;
-    return { channel: ch, count: u.count, freeTier, billable, unitPrice: price, amount, currency: plan?.currency || 'KRW' };
-  });
-
-  const subtotal   = lineItems.reduce((s, l) => s + l.amount, 0);
-  const taxRate    = opts.taxRate ?? 0.1;
-  const taxAmount  = +(subtotal * taxRate).toFixed(0);
-  const total      = +(subtotal + taxAmount).toFixed(0);
-
-  // 인보이스 번호
-  const seqRow  = db.prepare(`
-    SELECT COUNT(*)+1 AS seq FROM invoices WHERE tenant_id=? AND period_start LIKE ?
-  `).get(tenantId, periodStart.slice(0, 7) + '%');
-  const invoiceNo = `INV-${periodStart.replace(/-/g,'').slice(0,8)}-${String(seqRow.seq).padStart(3,'0')}`;
-
-  const dueDate = new Date(Date.now() + 30*86400*1000).toISOString().slice(0,10);
-
-  const id = db.prepare(`
+  // 인보이스 번호는 전체에서 유일해야 한다 (invoice_no UNIQUE).
+  // 이전에는 테넌트별로 001 부터 세어, 두 테넌트가 같은 기간의 인보이스를 만들면 두 번째가 실패했다.
+  const prefix = `INV-${periodStart.replace(/-/g,'')}-`;
+  const insert = db.prepare(`
     INSERT INTO invoices
       (tenant_id,invoice_no,period_start,period_end,status,subtotal,tax_rate,tax_amount,total_amount,currency,due_date,notes,line_items)
     VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)
-  `).run(
-    tenantId, invoiceNo, periodStart, periodEnd,
-    opts.status || 'draft',
-    subtotal, taxRate, taxAmount, total, 'KRW',
-    dueDate, opts.notes || null,
-    JSON.stringify(lineItems)
-  ).lastInsertRowid;
+  `);
+  const id = db.transaction(() => {
+    const last = db.prepare('SELECT invoice_no FROM invoices WHERE invoice_no LIKE ? ORDER BY LENGTH(invoice_no) DESC, invoice_no DESC LIMIT 1').get(prefix + '%');
+    const seq  = last ? parseInt(last.invoice_no.slice(prefix.length), 10) + 1 : 1;
+    return insert.run(tenantId, prefix + String(seq).padStart(3, '0'), periodStart, periodEnd, status,
+      subtotal, taxRate, taxAmount, total, 'KRW', dueDate, opts.notes || null, JSON.stringify(lineItems)).lastInsertRowid;
+  }).immediate();
 
   const inv = db.prepare('SELECT * FROM invoices WHERE id=?').get(id);
   db.close();
@@ -182,7 +201,17 @@ function getInvoice(id) {
 }
 
 function updateInvoiceStatus(id, status, { paidAt } = {}) {
+  if (!INVOICE_STATUSES.includes(status)) throw badRequest(`status 는 ${INVOICE_STATUSES.join(', ')} 중 하나여야 합니다`);
   const db  = getDb();
+  const cur = db.prepare('SELECT status FROM invoices WHERE id=?').get(id);
+  if (!cur) { db.close(); return null; }
+  // 수납(paid)·무효(void)는 끝난 상태다. 되돌리면 수납 기록이 사라진다.
+  if ((cur.status === 'paid' || cur.status === 'void') && cur.status !== status) {
+    db.close();
+    const err = new Error(`${cur.status === 'paid' ? '수납한' : '무효화한'} 인보이스의 상태는 바꿀 수 없습니다`);
+    err.status = 409;
+    throw err;
+  }
   const now = new Date().toISOString();
   db.prepare(`
     UPDATE invoices SET
@@ -197,6 +226,15 @@ function updateInvoiceStatus(id, status, { paidAt } = {}) {
 }
 
 function voidInvoice(id) { return updateInvoiceStatus(id, 'void'); }
+
+/** 납기일이 지난 발행(issued) 인보이스를 연체(overdue)로 바꾼다. 하루 한 번 실행된다. */
+function markOverdueInvoices(today = new Date().toISOString().slice(0, 10)) {
+  const db = getDb();
+  const n  = db.prepare("UPDATE invoices SET status='overdue' WHERE status='issued' AND due_date IS NOT NULL AND due_date < ?").run(today).changes;
+  db.close();
+  if (n) logger.info('[Billing] 연체 처리', { count: n });
+  return n;
+}
 
 // ── 청구 요약 ─────────────────────────────────────────────────────
 function getBillingSummary(tenantId = 'default') {
@@ -219,27 +257,11 @@ function getBillingSummary(tenantId = 'default') {
 
 // ── 사용량 미리보기 (청구 전 확인) ────────────────────────────────
 function previewBilling(tenantId = 'default', periodStart, periodEnd) {
+  assertPeriod(periodStart, periodEnd);
   const db    = getDb();
-  const plans = {};
-  db.prepare('SELECT * FROM billing_plans WHERE tenant_id=? AND is_active=1').all(tenantId)
-    .forEach(p => { plans[p.channel] = p; });
-
-  const usage = db.prepare(`
-    SELECT channel, COUNT(*) AS count
-    FROM send_logs
-    WHERE tenant_id=? AND status='success'
-      AND DATE(created_at) >= ? AND DATE(created_at) <= ?
-    GROUP BY channel
-  `).all(tenantId, periodStart, periodEnd);
-
+  const items = computeLineItems(db, tenantId, periodStart, periodEnd);
   db.close();
-  return usage.map(u => {
-    const ch       = (u.channel || 'UNKNOWN').toUpperCase();
-    const plan     = plans[ch] || plans['ALL'];
-    const price    = plan?.unit_price ?? DEFAULT_UNIT_PRICES[ch] ?? 0;
-    const billable = Math.max(0, u.count - (plan?.free_tier || 0));
-    return { channel: ch, count: u.count, billable, unitPrice: price, estimatedAmount: +(billable * price).toFixed(0) };
-  });
+  return items.map(l => ({ channel: l.channel, count: l.count, billable: l.billable, unitPrice: l.unitPrice, estimatedAmount: l.amount }));
 }
 
 function _parseInvoice(inv) {
@@ -253,5 +275,5 @@ module.exports = {
   initBillingTables,
   listPlans, setPlan, deletePlan,
   generateInvoice, listInvoices, getInvoice, updateInvoiceStatus, voidInvoice,
-  getBillingSummary, previewBilling,
+  getBillingSummary, previewBilling, markOverdueInvoices,
 };

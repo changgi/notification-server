@@ -180,3 +180,111 @@ describe('권한: 요금에 영향을 주는 변경은 운영자만', () => {
     expect((await request(app).post('/api/billing-v2/usage').set(asTenant(tenant)).send({ channel: 'FAX', quantity: 1 })).status).toBe(400);
   });
 });
+
+// ───────────────────────────── 과금 v1 (/api/billing) ─────────────────────────────
+describe('과금 v1: 단가 플랜과 인보이스', () => {
+  const V1 = '2026-05';
+  const gen = (t, body = {}) => request(app).post('/api/billing/invoices/generate').set(asTenant(t)).send({ periodStart: `${V1}-01`, periodEnd: `${V1}-31`, ...body });
+  const line = (inv, ch) => inv.line_items.find(l => l.channel === ch);
+
+  test('채널별 단가·무료 건수로 계산하고, 알림톡은 SMS 가 아니라 KAKAO 단가를 쓴다', async () => {
+    const t = await newTenant();
+    await request(app).put('/api/billing/plans').set(asTenant(t)).send({ channel: 'SMS', unitPrice: 20, freeTier: 100 });
+    addLogs(t, 'SMS', 'sens', 300, 'success', V1);              // (300 − 100) × 20 = 4,000
+    addLogs(t, 'SMS', 'kakao_alimtalk', 10, 'success', V1);     // 플랜 없음 → 기본 15원 × 10 = 150
+    addLogs(t, 'EMAIL', 'smtp', 50, 'success', V1);             // 기본 2원 × 50 = 100
+    addLogs(t, 'SMS', 'sens', 40, 'failed', V1);                // 청구 안 함
+    const r = await gen(t);
+    expect(r.status).toBe(201);
+    const inv = r.body.data;
+    expect(line(inv, 'SMS')).toMatchObject({ count: 300, billable: 200, unitPrice: 20, amount: 4000 });
+    expect(line(inv, 'KAKAO')).toMatchObject({ count: 10, unitPrice: 15, amount: 150 });
+    expect(line(inv, 'EMAIL')).toMatchObject({ count: 50, amount: 100 });
+    expect(inv).toMatchObject({ subtotal: 4250, tax_amount: 425, total_amount: 4675 });
+    // 미리보기도 같은 금액을 보여 준다
+    const pv = (await request(app).get(`/api/billing/preview?periodStart=${V1}-01&periodEnd=${V1}-31`).set(asTenant(t))).body.data;
+    expect(pv.reduce((s, l) => s + l.estimatedAmount, 0)).toBe(4250);
+  });
+
+  test('서로 다른 테넌트가 같은 기간의 인보이스를 만들어도 번호가 겹치지 않는다', async () => {
+    const a = await newTenant(), b = await newTenant();
+    const ra = await gen(a), rb = await gen(b), ra2 = await gen(a);
+    expect([ra.status, rb.status, ra2.status]).toEqual([201, 201, 201]);
+    const nos = [ra, rb, ra2].map(r => r.body.data.invoice_no);
+    expect(new Set(nos).size).toBe(3);
+  });
+
+  test('기간이 잘못되면 400', async () => {
+    const t = await newTenant();
+    for (const body of [{ periodStart: '2026-5-1' }, { periodStart: 'abc' }, { periodStart: `${V1}-31`, periodEnd: `${V1}-01` }, { taxRate: -1 }, { taxRate: 'x' }]) {
+      expect((await gen(t, body)).status).toBe(400);
+    }
+  });
+
+  test('단가·무료 건수·채널이 잘못되면 400', async () => {
+    const t = await newTenant();
+    for (const body of [{ channel: 'SMS', unitPrice: -5 }, { channel: 'SMS', unitPrice: 'free' }, { channel: 'SMS' }, { channel: 'FAX', unitPrice: 1 }, { channel: 'SMS', unitPrice: 1, freeTier: -1 }]) {
+      expect((await request(app).put('/api/billing/plans').set(asTenant(t)).send(body)).status).toBe(400);
+    }
+  });
+
+  describe('권한과 상태', () => {
+    let t, key, invId;
+    const mine = () => ({ Authorization: `Bearer ${key}` });
+    const status = async () => (await request(app).get(`/api/billing/invoices/${invId}`).set(mine())).body.data.status;
+    beforeAll(async () => {
+      t = await newTenant();
+      key = (await request(app).post('/api/keys').set(asTenant(t)).send({ name: 'v1-key', scopes: ['all'] })).body.data.key;
+      addLogs(t, 'SMS', 'sens', 10, 'success', V1);
+      invId = (await gen(t)).body.data.id;
+    });
+
+    test('테넌트 키로는 자기 단가를 바꾸거나 지울 수 없다', async () => {
+      expect((await request(app).put('/api/billing/plans').set(mine()).send({ channel: 'SMS', unitPrice: 0 })).status).toBe(403);
+      expect((await request(app).delete('/api/billing/plans/SMS').set(mine())).status).toBe(403);
+    });
+
+    test('테넌트 키로는 인보이스를 만들거나(세율·상태 지정), 수납 처리하거나, 무효화할 수 없다', async () => {
+      expect((await request(app).post('/api/billing/invoices/generate').set(mine()).send({ periodStart: `${V1}-01`, periodEnd: `${V1}-31`, taxRate: 0, status: 'paid' })).status).toBe(403);
+      expect((await request(app).patch(`/api/billing/invoices/${invId}/status`).set(mine()).send({ status: 'paid' })).status).toBe(403);
+      expect((await request(app).delete(`/api/billing/invoices/${invId}`).set(mine())).status).toBe(403);
+      expect(await status()).toBe('draft');
+    });
+
+    test('테넌트 키로 자기 인보이스와 미리보기는 볼 수 있다', async () => {
+      expect((await request(app).get('/api/billing/invoices').set(mine())).body.data).toHaveLength(1);
+      expect((await request(app).get(`/api/billing/preview?periodStart=${V1}-01&periodEnd=${V1}-31`).set(mine())).status).toBe(200);
+    });
+
+    test('없는 상태 값은 400, 운영자의 발행·수납은 반영된다', async () => {
+      const patch = (s) => request(app).patch(`/api/billing/invoices/${invId}/status`).set(asTenant(t)).send({ status: s });
+      expect((await patch('refunded')).status).toBe(400);
+      expect((await patch()).status).toBe(400);
+      expect((await patch('issued')).body.data.status).toBe('issued');
+      const paid = (await patch('paid')).body.data;
+      expect(paid.status).toBe('paid');
+      expect(paid.paid_at).toBeTruthy();
+    });
+
+    test('수납했거나 무효화한 인보이스는 다른 상태로 되돌릴 수 없다', async () => {
+      const patch = (id, s) => request(app).patch(`/api/billing/invoices/${id}/status`).set(asTenant(t)).send({ status: s });
+      expect((await patch(invId, 'draft')).status).toBe(409);
+      const other = (await gen(t)).body.data.id;
+      expect((await request(app).delete(`/api/billing/invoices/${other}`).set(asTenant(t))).status).toBe(200);
+      expect((await patch(other, 'paid')).status).toBe(409);
+    });
+
+    test('납기일이 지난 발행 인보이스는 연체로 바뀐다 (초안·수납 건은 그대로)', async () => {
+      const { markOverdueInvoices } = require('../src/billing/billingService');
+      const ids = [];
+      for (let i = 0; i < 3; i++) ids.push((await gen(t)).body.data.id);
+      const [late, notDue, draft] = ids;
+      db.prepare("UPDATE invoices SET status='issued', due_date='2026-01-01' WHERE id=?").run(late);
+      db.prepare("UPDATE invoices SET status='issued', due_date='2999-01-01' WHERE id=?").run(notDue);
+      db.prepare("UPDATE invoices SET due_date='2026-01-01' WHERE id=?").run(draft);
+      expect(markOverdueInvoices()).toBeGreaterThanOrEqual(1);
+      const st = (id) => db.prepare('SELECT status FROM invoices WHERE id=?').get(id).status;
+      expect([st(late), st(notDue), st(draft), st(invId)]).toEqual(['overdue', 'issued', 'draft', 'paid']);
+    });
+  });
+});

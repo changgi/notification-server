@@ -333,14 +333,15 @@ describe('발송 규칙·청구', () => {
     const t = (await post('/api/tenants', { name: 'billing-tenant' })).body.data.id;
     const key = (await request(app).post('/api/keys').set(AUTH).set('X-Tenant-ID', t).send({ name: 'k', scopes: ['all'], rateLimit: 100000 })).body.data.key;
     const T = { Authorization: `Bearer ${key}` };
-    await request(app).put('/api/billing/plans').set(T).send({ channel: 'SMS', unitPrice: 20, freeTier: 2 });
+    const OP = { ...AUTH, 'X-Tenant-ID': t };   // 단가·인보이스는 운영자가 테넌트를 지정해서 다룬다
+    await request(app).put('/api/billing/plans').set(OP).send({ channel: 'SMS', unitPrice: 20, freeTier: 2 });
     for (let i = 0; i < 5; i++) await request(app).post('/api/sms/send').set(T).send({ to: `0105555000${i}`, content: 'x' });
     axios.post.mockRejectedValueOnce(new Error('fail'));
     await request(app).post('/api/sms/send').set(T).send({ to: '01055550009', content: 'x' });   // 실패 건은 청구하지 않는다
 
     const today = new Date().toISOString().slice(0, 10);
     const first = today.slice(0, 8) + '01';
-    const inv = await request(app).post('/api/billing/invoices/generate').set(T).send({ periodStart: first, periodEnd: '2099-12-31' });
+    const inv = await request(app).post('/api/billing/invoices/generate').set(OP).send({ periodStart: first, periodEnd: '2099-12-31' });
     expect(inv.status).toBeLessThan(300);
     const sms = inv.body.data.line_items.find(l => l.channel === 'SMS');
     expect(sms).toMatchObject({ count: 5, freeTier: 2, billable: 3, unitPrice: 20, amount: 60 });

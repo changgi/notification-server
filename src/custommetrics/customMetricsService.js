@@ -4,6 +4,7 @@
 
 const Database = require('better-sqlite3');
 const path     = require('path');
+const { runReadOnly, looksLikeQuery } = require('../utils/readOnlySql');
 const logger   = require('../utils/logger');
 
 const DB_PATH = require('../db/dbPath');
@@ -90,8 +91,10 @@ function getMetric(id) {
 
 function createMetric({ tenantId = 'default', name, description, metricType = 'count',
   querySql, params = {}, unit = '건', format = 'number', color = '#6c63ff', icon = '📊',
-  goal, goalDirection = 'higher', sortOrder = 0 }) {
+  goal, goalDirection = 'higher', sortOrder = 0, allowCustomSql = false }) {
   if (!name) throw new Error('name 필수');
+  assertSqlAllowed(querySql, tenantId, allowCustomSql);
+  if (!querySql && !BUILTIN_QUERIES[metricType]) { const err = new Error(`알 수 없는 metricType: ${metricType} (내장 공식: GET /api/custom-metrics/builtins)`); err.status = 400; throw err; }
   const db = getDb();
   const id = db.prepare(`
     INSERT INTO custom_metrics(tenant_id,name,description,metric_type,query_sql,params,unit,format,color,icon,goal,goal_direction,sort_order)
@@ -105,10 +108,12 @@ function createMetric({ tenantId = 'default', name, description, metricType = 'c
   return { ...m, params: tryParse(m.params, {}) };
 }
 
-function updateMetric(id, updates) {
+function updateMetric(id, updates, { allowCustomSql = false } = {}) {
   const db = getDb();
   const m  = db.prepare('SELECT * FROM custom_metrics WHERE id=?').get(id);
   if (!m) { db.close(); return null; }
+  const newSql = updates.querySql !== undefined ? updates.querySql : updates.query_sql;
+  try { assertSqlAllowed(newSql, m.tenant_id, allowCustomSql); } catch (err) { db.close(); throw err; }
   const fields = ['name','description','metric_type','query_sql','params','unit','format',
     'color','icon','goal','goal_direction','is_active','sort_order'];
   const sets = []; const vals = [];
@@ -129,17 +134,29 @@ function deleteMetric(id) {
   db.close();
 }
 
+/** 직접 적은 SQL 을 넣으려는 요청이면 권한과 형태를 확인한다 */
+function assertSqlAllowed(sql, tenantId, allowCustomSql) {
+  if (sql === undefined || sql === null || sql === '') return;
+  const fail = (m, status) => { const err = new Error(m); err.status = status; return err; };
+  if (typeof sql !== 'string' || !looksLikeQuery(sql)) throw fail('querySql 은 SELECT 문이어야 합니다', 400);
+  if (!allowCustomSql || tenantId !== 'default') throw fail('SQL 지표는 운영자 키로 default 테넌트에만 만들 수 있습니다', 403);
+}
+
 // ── 메트릭 값 계산 ────────────────────────────────────────────────
 function evaluateMetric(metric, tenantId = 'default') {
   const db = getDb();
   try {
+    // 직접 적은 SQL 은 운영자(default 테넌트)의 지표에서만 실행한다.
+    // 다른 테넌트에 남아 있는 SQL 지표(이전 버전에서 만든 것)는 실행하지 않는다.
+    if (metric.query_sql && tenantId !== 'default') throw new Error('SQL 지표는 운영자(default 테넌트)만 쓸 수 있습니다');
     let sql = metric.query_sql || BUILTIN_QUERIES[metric.metric_type] || '';
+    if (!sql) throw new Error(`알 수 없는 지표 유형: ${metric.metric_type}`);
     // 파라미터 치환
     sql = sql.replace(/\{tenantId\}/g, tenantId.replace(/'/g, "''"));
-    const params = tryParse(metric.params, {});
-    if (params.channel) sql = sql.replace(/\{channel\}/g, params.channel.replace(/'/g, "''"));
+    const params = tryParse(metric.params, {}) || {};
+    if (params.channel) sql = sql.replace(/\{channel\}/g, String(params.channel).replace(/'/g, "''"));
 
-    const result = db.prepare(sql).get();
+    const result = runReadOnly(sql, [], 1)[0];   // 읽기 전용 연결, 조회 한 문장만
     const value  = result ? Object.values(result)[0] : null;
     db.close();
     return { metricId: metric.id, value: value ?? 0, evaluatedAt: new Date().toISOString() };

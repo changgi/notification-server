@@ -8,6 +8,7 @@ const {
   evaluateMetric, evaluateAll, takeSnapshot, getHistory,
   seedBuiltinMetrics, getLayout, saveLayout, BUILTIN_QUERIES,
 } = require('../custommetrics/customMetricsService');
+const { mayUseCustomSql } = require('../utils/readOnlySql');
 const { requireApiKey } = require('../auth/apiKeyAuth');
 
 router.use(requireApiKey('admin'));
@@ -67,18 +68,22 @@ router.get('/:id/history', (req, res) => {
  */
 router.post('/', (req, res) => {
   try {
-    const m = createMetric({ tenantId: req.tenantId, ...req.body });
+    const m = createMetric({ ...req.body, tenantId: req.tenantId, allowCustomSql: mayUseCustomSql(req) });
     res.status(201).json({ success: true, data: m });
   } catch (err) {
-    res.status(400).json({ success: false, message: err.message });
+    res.status(err.status || 400).json({ success: false, message: err.message });
   }
 });
 
 /** PATCH /api/custom-metrics/:id */
 router.patch('/:id', (req, res) => {
-  const m = updateMetric(parseInt(req.params.id), req.body);
-  if (!m) return res.status(404).json({ success: false, message: '메트릭 없음' });
-  res.json({ success: true, data: m });
+  try {
+    const m = updateMetric(parseInt(req.params.id), req.body, { allowCustomSql: mayUseCustomSql(req) });
+    if (!m) return res.status(404).json({ success: false, message: '메트릭 없음' });
+    res.json({ success: true, data: m });
+  } catch (err) {
+    res.status(err.status || 400).json({ success: false, message: err.message });
+  }
 });
 
 /** DELETE /api/custom-metrics/:id */

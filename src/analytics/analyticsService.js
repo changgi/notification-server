@@ -87,7 +87,7 @@ function recordSendEvent(status, { tenantId = 'default', channel, recipient, log
   }
 }
 
-function recordEngagementEvent(type, { tenantId = 'default', channel, logId, metadata } = {}) {
+function recordEngagementEvent(type, { tenantId = 'default', channel, logId, recipient, metadata } = {}) {
   try {
     const db  = getDb();
     const now = new Date();
@@ -99,10 +99,10 @@ function recordEngagementEvent(type, { tenantId = 'default', channel, logId, met
 
     db.prepare(`
       INSERT INTO analytics_events
-        (tenant_id,event_type,channel,log_id,hour_bucket,day_bucket,week_bucket,month_bucket,dow,hod,metadata)
-      VALUES(?,?,?,?,?,?,?,?,?,?,?)
-    `).run(tenantId, type, ch, logId || null, hb, db_, wb, mb, now.getDay(), now.getHours(),
-           metadata ? JSON.stringify(metadata) : null);
+        (tenant_id,event_type,channel,recipient,log_id,hour_bucket,day_bucket,week_bucket,month_bucket,dow,hod,metadata)
+      VALUES(?,?,?,?,?,?,?,?,?,?,?,?)
+    `).run(tenantId, type, ch, recipient || null, logId || null, hb, db_, wb, mb, now.getDay(), now.getHours(),
+           metadata ? JSON.stringify(metadata) : null);   // recipient: 누가 열었는지 (참여 예측이 수신자별로 센다)
 
     const col = type === 'open' ? 'opens' : 'clicks';
     _upsertDaily(db, tenantId, db_, ch, col, 1);

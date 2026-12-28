@@ -14,7 +14,7 @@ router.use(requireApiKey('admin'));
 router.get('/stats',   (req, res) => res.json({ success: true, data: getStats(req.tenantId) }));
 router.get('/topics',  (req, res) => res.json({ success: true, data: listTopics(req.tenantId) }));
 router.get('/subs',    (req, res) => res.json({ success: true, data: listSubscriptions(req.tenantId) }));
-router.get('/dlq',     (req, res) => { const r = getDlq(req.query); res.json({ success: true, ...r }); });
+router.get('/dlq',     (req, res) => { const r = getDlq({ ...req.query, tenantId: req.tenantId }); res.json({ success: true, ...r }); });
 
 router.post('/topics', (req, res) => {
   const t = createTopic({ tenantId: req.tenantId, ...req.body });
@@ -35,16 +35,16 @@ router.post('/publish', async (req, res) => {
   } catch (err) { res.status(400).json({ success: false, message: err.message }); }
 });
 
-router.post('/subscribe/webhook', (req, res) => {
+router.post('/subscribe/webhook', async (req, res) => {
   try {
-    const id = subscribeWebhook({ tenantId: req.tenantId, ...req.body });
+    const id = await subscribeWebhook({ ...req.body, tenantId: req.tenantId });
     res.status(201).json({ success: true, data: { subscriptionId: id } });
-  } catch (err) { res.status(400).json({ success: false, message: err.message }); }
+  } catch (err) { res.status(err.status || 400).json({ success: false, message: err.message }); }
 });
 
 router.post('/replay', async (req, res) => {
   try {
-    const result = await replay(req.body.topic, { tenantId: req.tenantId, ...req.body });
+    const result = await replay(req.body.topic, { ...req.body, tenantId: req.tenantId });
     res.json({ success: true, data: result });
   } catch (err) { res.status(400).json({ success: false, message: err.message }); }
 });

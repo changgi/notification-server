@@ -70,6 +70,8 @@ const DATA_SOURCES = {
   },
 };
 
+const { runReadOnly, looksLikeQuery: isCustomSql } = require('../utils/readOnlySql');
+
 // ── 테이블 초기화 ──────────────────────────────────────────────────
 function initWidgetTables() {
   const db = getDb();
@@ -125,8 +127,17 @@ function listWidgets(tenantId = 'default', dashboardId = 'main') {
 
 function createWidget({ tenantId = 'default', dashboardId = 'main', name, widgetType, dataSource,
   params = {}, col = 0, row = 0, width = 3, height = 2,
-  color = '#6c63ff', icon = '📊', refreshSec = 30, sortOrder = 0 }) {
-  if (!name || !widgetType || !dataSource) throw new Error('name, widgetType, dataSource 필수');
+  color = '#6c63ff', icon = '📊', refreshSec = 30, sortOrder = 0, allowCustomSql = false }) {
+  const bad = (m, status = 400) => { const err = new Error(m); err.status = status; return err; };
+  if (!name || !widgetType || !dataSource) throw bad('name, widgetType, dataSource 필수');
+  if (typeof dataSource !== 'string') throw bad('dataSource 는 문자열이어야 합니다');
+  if (!WIDGET_TYPES[widgetType]) throw bad(`widgetType 은 ${Object.keys(WIDGET_TYPES).join(', ')} 중 하나여야 합니다`);
+  if (!DATA_SOURCES[dataSource]) {
+    // 내장 지표가 아니면 임의 SQL 이다. SQL 은 테넌트 구분 없이 DB 전체를 읽을 수 있으므로
+    // 운영자가 default 테넌트의 대시보드에만 둘 수 있다.
+    if (!isCustomSql(dataSource)) throw bad(`알 수 없는 dataSource: ${dataSource} (내장: ${Object.keys(DATA_SOURCES).join(', ')})`);
+    if (!allowCustomSql || tenantId !== 'default') throw bad('SQL 위젯은 운영자 키로 default 테넌트의 대시보드에만 만들 수 있습니다', 403);
+  }
   const crypto   = require('crypto');
   const widgetId = 'wgt_' + crypto.randomBytes(4).toString('hex');
   const db       = getDb();
@@ -159,9 +170,10 @@ function fetchWidgetData(widgetId, tenantId = 'default') {
     const sourceFn = DATA_SOURCES[widget.data_source];
     if (sourceFn) {
       data = sourceFn(db, tenantId, params);
-    } else if (widget.data_source.toLowerCase().startsWith('select')) {
-      // 커스텀 SQL
-      data = db.prepare(widget.data_source).all(tenantId);
+    } else if (isCustomSql(widget.data_source) && tenantId === 'default') {
+      // 임의 SQL 은 운영자(default 테넌트)의 위젯에서만, 읽기 전용 연결로 실행한다.
+      // 다른 테넌트에 남아 있는 SQL 위젯(이전 버전에서 만든 것)은 실행하지 않는다.
+      data = runReadOnly(widget.data_source, [tenantId]);
     } else {
       data = null;
     }

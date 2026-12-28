@@ -8,7 +8,7 @@ const {
   generateInvoice, listInvoices, getInvoice, updateInvoiceStatus, voidInvoice,
   getBillingSummary, previewBilling,
 } = require('../billing/billingService');
-const { requireApiKey } = require('../auth/apiKeyAuth');
+const { requireApiKey, requireOperator } = require('../auth/apiKeyAuth');
 
 router.use(requireApiKey('admin'));
 
@@ -27,7 +27,9 @@ router.get('/plans', (req, res) => {
  * PUT /api/billing/plans
  * { channel, unitPrice, freeTier?, currency? }
  */
-router.put('/plans', (req, res) => {
+// 단가·인보이스 생성·상태 변경은 운영자만 할 수 있다.
+// 테넌트 키로 허용하면 테넌트가 자기 단가를 0 으로 만들거나 인보이스를 스스로 수납 처리할 수 있다.
+router.put('/plans', requireOperator, (req, res) => {
   try {
     const plan = setPlan({ tenantId: req.tenantId, ...req.body });
     res.json({ success: true, data: plan });
@@ -37,7 +39,7 @@ router.put('/plans', (req, res) => {
 });
 
 /** DELETE /api/billing/plans/:channel */
-router.delete('/plans/:channel', (req, res) => {
+router.delete('/plans/:channel', requireOperator, (req, res) => {
   deletePlan(req.tenantId, req.params.channel);
   res.json({ success: true, message: '삭제됨' });
 });
@@ -60,7 +62,7 @@ router.get('/invoices/:id', (req, res) => {
  * POST /api/billing/invoices/generate
  * { periodStart, periodEnd, taxRate?, notes? }
  */
-router.post('/invoices/generate', async (req, res) => {
+router.post('/invoices/generate', requireOperator, async (req, res) => {
   try {
     const { periodStart, periodEnd, ...opts } = req.body;
     if (!periodStart || !periodEnd)
@@ -68,7 +70,7 @@ router.post('/invoices/generate', async (req, res) => {
     const inv = await generateInvoice(req.tenantId, periodStart, periodEnd, opts);
     res.status(201).json({ success: true, data: inv });
   } catch (err) {
-    res.status(400).json({ success: false, message: err.message });
+    res.status(err.status || 400).json({ success: false, message: err.message });
   }
 });
 
@@ -76,16 +78,25 @@ router.post('/invoices/generate', async (req, res) => {
  * PATCH /api/billing/invoices/:id/status
  * { status: 'issued'|'paid'|'overdue'|'void', paidAt? }
  */
-router.patch('/invoices/:id/status', (req, res) => {
-  const inv = updateInvoiceStatus(parseInt(req.params.id), req.body.status, req.body);
-  if (!inv) return res.status(404).json({ success: false, message: '인보이스 없음' });
-  res.json({ success: true, data: inv });
+router.patch('/invoices/:id/status', requireOperator, (req, res) => {
+  try {
+    const inv = updateInvoiceStatus(parseInt(req.params.id), req.body.status, req.body);
+    if (!inv) return res.status(404).json({ success: false, message: '인보이스 없음' });
+    res.json({ success: true, data: inv });
+  } catch (err) {
+    res.status(err.status || 500).json({ success: false, message: err.message });
+  }
 });
 
 /** DELETE /api/billing/invoices/:id — void */
-router.delete('/invoices/:id', (req, res) => {
-  voidInvoice(parseInt(req.params.id));
-  res.json({ success: true, message: '무효화됨' });
+router.delete('/invoices/:id', requireOperator, (req, res) => {
+  try {
+    const inv = voidInvoice(parseInt(req.params.id));
+    if (!inv) return res.status(404).json({ success: false, message: '인보이스 없음' });
+    res.json({ success: true, message: '무효화됨' });
+  } catch (err) {
+    res.status(err.status || 500).json({ success: false, message: err.message });
+  }
 });
 
 /**
@@ -96,8 +107,12 @@ router.get('/preview', (req, res) => {
   const { periodStart, periodEnd } = req.query;
   if (!periodStart || !periodEnd)
     return res.status(400).json({ success: false, message: 'periodStart, periodEnd 필수' });
-  const data = previewBilling(req.tenantId, periodStart, periodEnd);
-  res.json({ success: true, data });
+  try {
+    const data = previewBilling(req.tenantId, periodStart, periodEnd);
+    res.json({ success: true, data });
+  } catch (err) {
+    res.status(err.status || 500).json({ success: false, message: err.message });
+  }
 });
 
 module.exports = router;

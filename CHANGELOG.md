@@ -98,7 +98,16 @@ GitHub 공개 준비. 서버를 실제로 띄우고 테스트·정적 점검 도
 - 워크스페이스·시스템 모니터·수신 웹훅 이력은 운영자 키 전용 (테넌트 구분이 없는 데이터)
 - 의존성: `nodemailer` 6 → 11, `multer` 1 → 2 (권고 해소). **Node.js 20 이상 필요**
 
+### Security
+- 대시보드 위젯·커스텀 지표의 직접 적은 SQL: admin 범위의 키(테넌트 키 포함)가 SQL 을 등록해 다른 테넌트의 데이터를 읽거나 `DELETE … RETURNING` 으로 지울 수 있었다. 운영자 키로 default 테넌트에만 둘 수 있게 하고, 읽기 전용 연결로 조회 한 문장만 실행한다. 다른 테넌트에 남아 있는 SQL 위젯·지표는 실행하지 않는다
+- 과금 v1: 단가 변경·인보이스 생성·상태 변경(수납·무효)은 운영자 키 전용
+- 스트리밍 웹훅 구독 주소에 내부망 주소를 등록할 수 없다. 실패 목록(DLQ)은 자기 테넌트의 것만 보인다
+
 ### Changed
+- 스트리밍: 웹훅 구독자에게 이벤트를 실제로 보낸다(이전에는 등록만 됨). 재생은 저장된 이벤트를 다시 보낼 뿐 새로 쌓지 않는다
+- 참여 예측: 열람·클릭 이력을 반영한다(이전에는 항상 0건으로 계산). 성공한 발송만 받은 것으로 센다
+- 콘텐츠 캘린더: 월별·기간 조회에 마지막 날 일정 포함, 일정을 옮기면 충돌 재계산, 매월 반복의 말일 처리, 날짜 검증
+- 과금 v1: 알림톡을 KAKAO 단가로 계산, 인보이스 번호를 전체에서 유일하게, 수납·무효 인보이스의 상태 고정, 납기일이 지난 발행 인보이스를 하루 한 번 연체로 변경
 - 알림톡·친구톡·대량 SMS 발송이 사용량·SLA·분석에 집계되고, 알림톡·친구톡도 수신거부(구독 해지·반송)·사용량 한도·테넌트 일간 한도(`dailyLimitKakao`)를 확인한다
 - 테넌트 일간 한도 계산에서 알림톡을 SMS 와 분리했다 (알림톡은 KAKAO 한도, SMS 한도에서는 제외)
 - 다이제스트·정기 내보내기·야간 정리의 시각을 `SCHEDULE_TIMEZONE` (기본 `Asia/Seoul`) 으로 해석한다. 정기 내보내기가 주기(매일·매주·매월)를 지킨다
@@ -119,7 +128,7 @@ GitHub 공개 준비. 서버를 실제로 띄우고 테스트·정적 점검 도
 - 검증 도구: `npm run verify` (= `check` · `lint` · `check:sql` · `check:docs` · `test` · `smoke`)
   - `check:sql` — 코드의 모든 SQL 을 실제 스키마에 대해 준비해 본다 (조건부로 조립되는 쿼리의 없는 컬럼도 잡도록 보강)
   - `check:docs` — 문서·SDK·CLI·관리 화면의 경로와 환경 변수 이름을 실제 코드와 대조한다
-- 테스트 298 → 605 (전부 통과). 집계·한도·시간대를 확인하는 `metrics.test.js`, 청구 금액을 확인하는 `billing.test.js` 추가. 실제 Redis 로 큐 모드를 확인하는 `queue.redis.test.js` 추가. Node 20·22 에서 확인. 서버를 실제 프로세스로 띄우는 `process.e2e.test.js` 추가 실제 스키마를 쓰는 테스트 환경(`tests/helpers/`),
+- 테스트 298 → 653 (전부 통과). 집계·한도·시간대를 확인하는 `metrics.test.js`, 청구 금액을 확인하는 `billing.test.js`, 부가 기능의 결과를 확인하는 `features.test.js` 추가. 실제 Redis 로 큐 모드를 확인하는 `queue.redis.test.js` 추가. Node 20·22 에서 확인. 서버를 실제 프로세스로 띄우는 `process.e2e.test.js` 추가 실제 스키마를 쓰는 테스트 환경(`tests/helpers/`),
   전송 계층만 대체하는 `delivery.test.js`, 로컬 SMTP 서버로 실제 전송하는 `smtp.e2e.test.js`,
   테넌트 조회 누출 전수 검사 `tenantLeak.test.js`, `security.test.js`, `ownership.test.js`, `ssrf.test.js`, `jobScheduler.test.js`
 - `GET /` 서버 정보, `GET /api/contacts/groups/:id/members`, `POST /api/contacts/groups/:id/broadcast`

@@ -46,6 +46,7 @@ const JOBS = {
   cleanup: async () => {
     let n = 0;
     try { n += require('../streaming/streamingService').purgeExpired(); } catch (e) { logger.warn('[Background] 스트림 정리 실패', { error: e.message }); }
+    try { n += require('../billing/billingService').markOverdueInvoices(); } catch (e) { logger.warn('[Background] 인보이스 연체 처리 실패', { error: e.message }); }
     try { n += require('../apigateway/gatewayService').purgeOldLogs(); } catch (e) { logger.warn('[Background] 게이트웨이 기록 정리 실패', { error: e.message }); }
     n += await eachTenant('cleanup', (t) => {
       let c = 0;

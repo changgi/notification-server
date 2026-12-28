@@ -49,6 +49,9 @@ function initPredictionTables() {
 }
 
 // ── 피처 엔지니어링 ───────────────────────────────────────────────
+// 발송 이력의 시각은 'YYYY-MM-DD HH:MM:SS' 형태다. ISO('…T…Z')와 그대로 비교하면 같은 날의 경계가 어긋난다.
+const sqlTime = (iso) => iso.slice(0, 19).replace('T', ' ');
+
 function _extractFeatures(tenantId, recipient, channel) {
   const db  = getDb();
   const now = new Date();
@@ -58,34 +61,37 @@ function _extractFeatures(tenantId, recipient, channel) {
   const cutoff30 = new Date(now - 30 * 86400000).toISOString();
   const cutoff7  = new Date(now - 7  * 86400000).toISOString();
 
+  // 받은 것으로 세는 것은 성공한 발송뿐이다 (실패한 발송까지 세면 열람률이 실제보다 낮게 나온다)
   const logs = db.prepare(`
     SELECT status, created_at FROM send_logs
-    WHERE tenant_id=? AND recipient=? AND channel=? AND created_at > ?
+    WHERE tenant_id=? AND recipient=? AND channel=? AND status='success' AND created_at > ?
     ORDER BY created_at DESC LIMIT 200
-  `).all(tenantId, recipient, channel.toUpperCase(), cutoff90);
+  `).all(tenantId, recipient, channel.toUpperCase(), sqlTime(cutoff90));
 
+  // 열람·클릭 이력.
+  // (이전에는 조회 결과에 .catch 를 붙이는 실수로 항상 빈 목록이 되어, 열람·클릭이 예측에 전혀 반영되지 않았다)
   const events = db.prepare(`
     SELECT event_type, day_bucket FROM analytics_events
-    WHERE tenant_id=? AND recipient=? AND channel=? AND day_bucket > ?
-    ORDER BY day_bucket DESC LIMIT 200
-  `).all(tenantId, recipient, channel, cutoff90).catch?.() || [];
+    WHERE tenant_id=? AND recipient=? AND channel=? AND event_type IN ('open','click') AND day_bucket >= ?
+    ORDER BY day_bucket DESC LIMIT 400
+  `).all(tenantId, recipient, channel.toUpperCase(), cutoff90.slice(0, 10));
 
   // 기본 카운트
   const sent90   = logs.length;
-  const sent30   = logs.filter(l => l.created_at > cutoff30).length;
-  const sent7    = logs.filter(l => l.created_at > cutoff7).length;
+  const sent30   = logs.filter(l => l.created_at > sqlTime(cutoff30)).length;
+  const sent7    = logs.filter(l => l.created_at > sqlTime(cutoff7)).length;
 
-  const opens  = events.filter?.(e => e.event_type === 'open').length  || 0;
-  const clicks = events.filter?.(e => e.event_type === 'click').length || 0;
+  const opens  = events.filter(e => e.event_type === 'open').length;
+  const clicks = events.filter(e => e.event_type === 'click').length;
 
   // 마지막 활동
-  const lastOpen  = events.find?.(e => e.event_type === 'open')?.day_bucket;
-  const lastClick = events.find?.(e => e.event_type === 'click')?.day_bucket;
+  const lastOpen  = events.find(e => e.event_type === 'open')?.day_bucket;
+  const lastClick = events.find(e => e.event_type === 'click')?.day_bucket;
   const lastSend  = logs[0]?.created_at;
 
   // 활동 간격 (일수)
-  const daysSinceOpen  = lastOpen  ? Math.floor((now - new Date(lastOpen))  / 86400000) : 999;
-  const daysSinceClick = lastClick ? Math.floor((now - new Date(lastClick)) / 86400000) : 999;
+  const daysSinceOpen  = lastOpen  ? Math.max(0, Math.floor((now - new Date(lastOpen))  / 86400000)) : 999;
+  const daysSinceClick = lastClick ? Math.max(0, Math.floor((now - new Date(lastClick)) / 86400000)) : 999;
   const daysSinceSend  = lastSend  ? Math.floor((now - new Date(lastSend))  / 86400000) : 999;
 
   // 비율

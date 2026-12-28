@@ -92,7 +92,7 @@ const NEGATIVE_EN = ['cancel','error','fail','warning','caution','problem','dela
 
 // 스팸 지표
 const SPAM_SIGNALS = ['무조건','100%','보장','즉시','지금 바로','클릭하세요','한정','마감임박',
-  'FREE','CLICK NOW','LIMITED','GUARANTEED','100%','!!!','💰💰','🚨🚨'];
+  'FREE','CLICK NOW','LIMITED','GUARANTEED','!!!','💰💰','🚨🚨'];   // '100%' 는 위에 한 번만 둔다 (두 번 있으면 두 배로 센다)
 
 function analyzeSentiment(text, tenantId = 'default') {
   if (!text || text.trim().length < 2) {
@@ -117,7 +117,10 @@ function analyzeSentiment(text, tenantId = 'default') {
   let spamScore = 0;
   SPAM_SIGNALS.forEach(sig => { if (text.includes(sig)) spamScore += 0.2; });
   // 대문자 비율
-  const upperRatio = (text.match(/[A-Z]/g) || []).length / Math.max(1, text.match(/[a-z]/g)?.length || 1);
+  // 영문이 충분히 있을 때만 본다. 한글 문안 속의 약어(SMS, KTX 등) 몇 글자로 "대문자 과다"가 되지 않게 한다.
+  const upperCount = (text.match(/[A-Z]/g) || []).length;
+  const lowerCount = (text.match(/[a-z]/g) || []).length;
+  const upperRatio = upperCount + lowerCount >= 10 ? upperCount / Math.max(1, lowerCount) : 0;
   if (upperRatio > 2) spamScore += 0.2;
   // URL 갯수
   const urlCount = (text.match(/https?:\/\//g) || []).length;

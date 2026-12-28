@@ -98,16 +98,15 @@ function createTopic({ tenantId = 'default', name, description, retentionH = 24,
 
 function listTopics(tenantId = 'default') {
   const db   = getDb();
+  // 이벤트와 구독을 한꺼번에 조인하면 서로 곱해져 개수가 부풀려진다 → 따로 센다
   const rows = db.prepare(`
     SELECT st.*,
-      COUNT(se.id)               AS event_count,
-      MAX(se.published_at)       AS last_event_at,
-      COUNT(ss.id)               AS subscription_count
+      (SELECT COUNT(*)          FROM stream_events se WHERE se.topic=st.name AND se.tenant_id=st.tenant_id)        AS event_count,
+      (SELECT MAX(published_at) FROM stream_events se WHERE se.topic=st.name AND se.tenant_id=st.tenant_id)        AS last_event_at,
+      (SELECT COUNT(*)          FROM stream_subscriptions ss WHERE ss.topic=st.name AND ss.tenant_id=st.tenant_id) AS subscription_count
     FROM stream_topics st
-    LEFT JOIN stream_events se ON se.topic=st.name AND se.tenant_id=st.tenant_id
-    LEFT JOIN stream_subscriptions ss ON ss.topic=st.name AND ss.tenant_id=st.tenant_id
     WHERE st.tenant_id=?
-    GROUP BY st.id ORDER BY st.created_at
+    ORDER BY st.created_at
   `).all(tenantId);
   db.close();
   return rows;
@@ -145,9 +144,30 @@ async function publish(topic, payload, { tenantId = 'default', headers = {}, par
   if (eventBuffer.length > MAX_EVENTS) eventBuffer.pop();
   stats.published++;
 
-  // 구독자에게 배달
-  const subs = subscriptions.get(topic) || [];
-  for (const sub of subs) {
+  await _deliver(event);
+
+  // SSE 브로드캐스트
+  setImmediate(() => {
+    try {
+      const sseSvc = require('../sse/sseService');
+      sseSvc.broadcast(`stream.${topic}`, event, tenantId);
+    } catch {}
+  });
+
+  return { eventId, topic, sequence };
+}
+
+// ── 배달 ─────────────────────────────────────────────────────────
+/**
+ * 이벤트 하나를 구독자에게 보낸다.
+ *  - 내부 구독(코드에서 등록한 핸들러)은 그 자리에서 실행한다.
+ *  - 웹훅 구독은 기다리지 않고 보낸다 (느린 수신 서버가 발행을 막지 않게). 실패하면 실패 목록(DLQ)에 남긴다.
+ * (이전에는 웹훅 구독을 등록만 하고 보내는 코드가 없어, 구독자가 아무것도 받지 못했다)
+ */
+async function _deliver(event, { replay = false } = {}) {
+  const { eventId, topic, payload, tenantId } = event;
+
+  for (const sub of subscriptions.get(topic) || []) {
     if (!_matchFilter(payload, sub.filter)) { stats.filtered++; continue; }
     try {
       if (typeof sub.handler === 'function') {
@@ -161,15 +181,42 @@ async function publish(topic, payload, { tenantId = 'default', headers = {}, par
     }
   }
 
-  // SSE 브로드캐스트
-  setImmediate(() => {
-    try {
-      const sseSvc = require('../sse/sseService');
-      sseSvc.broadcast(`stream.${topic}`, event, tenantId);
-    } catch {}
-  });
+  const db   = getDb();
+  const hooks = db.prepare(`
+    SELECT subscription_id, endpoint, filter_expr FROM stream_subscriptions
+    WHERE tenant_id=? AND topic=? AND delivery_type='webhook' AND is_active=1
+  `).all(tenantId, topic);
+  db.close();
 
-  return { eventId, topic, sequence };
+  const body = JSON.stringify({
+    eventId, topic, sequence: event.sequence, payload, headers: event.headers || {},
+    publishedAt: event.publishedAt, ...(replay ? { replay: true } : {}),
+  });
+  for (const hook of hooks) {
+    if (!_matchFilter(payload, tryParse(hook.filter_expr, null))) { stats.filtered++; continue; }
+    _postWebhook(hook, body, event).catch(() => {});
+  }
+}
+
+const WEBHOOK_TIMEOUT_MS = 5000;
+async function _postWebhook(hook, body, event) {
+  const { safeFetch } = require('../utils/safeFetch');
+  try {
+    const res = await safeFetch(hook.endpoint, {
+      method: 'POST', body,
+      headers: { 'Content-Type': 'application/json', 'X-Stream-Topic': event.topic, 'X-Stream-Event-Id': event.eventId },
+      signal: AbortSignal.timeout(WEBHOOK_TIMEOUT_MS),
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    stats.delivered++;
+    const db = getDb();
+    db.prepare('UPDATE stream_subscriptions SET offset=MAX(offset, ?) WHERE subscription_id=?').run(event.sequence, hook.subscription_id);
+    db.close();
+  } catch (err) {
+    stats.failed++;
+    logger.warn('[Streaming] 웹훅 배달 실패', { subscriptionId: hook.subscription_id, error: err.message });
+    _toDlq(event.eventId, event.topic, hook.subscription_id, err.message);
+  }
 }
 
 // ── 구독 ─────────────────────────────────────────────────────────
@@ -193,9 +240,17 @@ function subscribe(topic, name, handler, { filter, tenantId = 'default' } = {}) 
 }
 
 /**
- * 웹훅 구독 등록 (DB만, 실제 배달은 processWebhookSubs에서)
+ * 웹훅 구독 등록. 이후 그 토픽에 발행되는 이벤트가 endpointUrl 로 POST 된다.
+ * 내부망 주소는 등록할 수 없다 (WEBHOOK_ALLOWED_HOSTS 로 허용한 호스트 제외).
  */
-function subscribeWebhook({ tenantId = 'default', topic, name, endpointUrl, filterExpr }) {
+async function subscribeWebhook({ tenantId = 'default', topic, name, endpointUrl, filterExpr }) {
+  const bad = (m) => { const err = new Error(m); err.status = 400; return err; };
+  if (!topic || typeof topic !== 'string') throw bad('topic 필수');
+  if (!name || typeof name !== 'string')   throw bad('name 필수');
+  if (!endpointUrl || typeof endpointUrl !== 'string') throw bad('endpointUrl 필수');
+  if (filterExpr !== undefined && filterExpr !== null && (typeof filterExpr !== 'object' || Array.isArray(filterExpr))) throw bad('filterExpr 는 { 필드: 값 } 형태여야 합니다');
+  await require('../utils/safeFetch').assertPublicUrl(endpointUrl);
+
   const subscriptionId = `wsub_${crypto.randomBytes(4).toString('hex')}`;
   const db = getDb();
   db.prepare(`
@@ -215,6 +270,8 @@ function listSubscriptions(tenantId = 'default') {
 
 // ── 이벤트 조회 ───────────────────────────────────────────────────
 function getEvents(topic, { tenantId = 'default', fromSeq = 0, limit = 100 } = {}) {
+  fromSeq = Math.max(0, parseInt(fromSeq, 10) || 0);
+  limit   = Math.min(1000, Math.max(1, parseInt(limit, 10) || 100));
   const db   = getDb();
   const rows = db.prepare(`
     SELECT * FROM stream_events WHERE topic=? AND tenant_id=? AND sequence > ?
@@ -225,9 +282,15 @@ function getEvents(topic, { tenantId = 'default', fromSeq = 0, limit = 100 } = {
 }
 
 /**
- * 이벤트 재생 — 지정 시점부터 구독자에게 재전송
+ * 이벤트 재생 — fromSeq 뒤(초과)부터 toSeq 까지 저장된 이벤트를 구독자에게 다시 보낸다.
+ * 다시 보내는 이벤트에는 replay: true 가 붙는다. 이벤트를 새로 저장하지는 않는다
+ * (이전에는 새 이벤트로 다시 발행해, 재생할 때마다 같은 내용이 새 번호로 쌓였다).
  */
-async function replay(topic, { tenantId = 'default', fromSeq = 0, toSeq, limit = 1000 }) {
+async function replay(topic, { tenantId = 'default', fromSeq = 0, toSeq, limit = 1000 } = {}) {
+  if (!topic || typeof topic !== 'string') { const err = new Error('topic 필수'); err.status = 400; throw err; }
+  fromSeq = Math.max(0, parseInt(fromSeq, 10) || 0);
+  limit   = Math.min(1000, Math.max(1, parseInt(limit, 10) || 1000));
+  toSeq   = parseInt(toSeq, 10) || null;
   const db  = getDb();
   const cond = toSeq ? 'AND sequence <= ?' : '';
   const params = toSeq ? [topic, tenantId, fromSeq, toSeq, limit] : [topic, tenantId, fromSeq, limit];
@@ -237,22 +300,26 @@ async function replay(topic, { tenantId = 'default', fromSeq = 0, toSeq, limit =
   `).all(...params);
   db.close();
 
-  let replayed = 0;
   for (const row of rows) {
-    await publish(topic, tryParse(row.payload, row.payload), { tenantId, headers: tryParse(row.headers, {}) });
-    replayed++;
+    await _deliver({
+      eventId: row.event_id, topic, tenantId, sequence: row.sequence, publishedAt: row.published_at,
+      payload: tryParse(row.payload, row.payload), headers: tryParse(row.headers, {}),
+    }, { replay: true });
   }
-  return { replayed, topic, fromSeq };
+  return { replayed: rows.length, topic, fromSeq };
 }
 
 // ── DLQ ──────────────────────────────────────────────────────────
 function getDlq({ tenantId = 'default', page = 1, limit = 30 } = {}) {
   const db  = getDb();
-  const pg  = Math.max(1, parseInt(page));
-  const lim = Math.min(100, parseInt(limit));
+  const pg  = Math.max(1, parseInt(page) || 1);
+  const lim = Math.min(100, Math.max(1, parseInt(limit) || 30));
   const off = (pg - 1) * lim;
-  const total = db.prepare('SELECT COUNT(*) AS cnt FROM stream_dlq').get().cnt;
-  const rows  = db.prepare('SELECT * FROM stream_dlq ORDER BY created_at DESC LIMIT ? OFFSET ?').all(lim, off);
+  // 실패 목록에는 테넌트 표시가 없다. 실패한 구독이 어느 테넌트의 것인지로 한정한다
+  // (이전에는 모든 테넌트의 실패가 한 목록으로 보였다).
+  const mine  = 'sub_id IN (SELECT subscription_id FROM stream_subscriptions WHERE tenant_id=?)';
+  const total = db.prepare(`SELECT COUNT(*) AS cnt FROM stream_dlq WHERE ${mine}`).get(tenantId).cnt;
+  const rows  = db.prepare(`SELECT * FROM stream_dlq WHERE ${mine} ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?`).all(tenantId, lim, off);
   db.close();
   return { data: rows, pagination: { page: pg, limit: lim, total, totalPages: Math.ceil(total / lim) } };
 }
@@ -260,7 +327,8 @@ function getDlq({ tenantId = 'default', page = 1, limit = 30 } = {}) {
 // ── 만료 이벤트 정리 ──────────────────────────────────────────────
 function purgeExpired() {
   const db  = getDb();
-  const res = db.prepare("DELETE FROM stream_events WHERE expires_at < datetime('now')").run();
+  // 만료 시각은 ISO 문자열('…T…Z')로 저장된다. datetime('now')('… …')와 비교하면 같은 날 만료된 것이 남는다.
+  const res = db.prepare('DELETE FROM stream_events WHERE expires_at < ?').run(new Date().toISOString());
   db.close();
   return res.changes;
 }
