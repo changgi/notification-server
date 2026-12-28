@@ -62,12 +62,13 @@ function initCustomMetricsTables() {
 }
 
 // ── 내장 메트릭 공식 ──────────────────────────────────────────────
+// 날짜는 함수로 감싸지 않고 범위로 비교한다 — DATE(created_at)=… 는 색인을 못 타서 그 테넌트의 이력 전체를 읽는다.
 const BUILTIN_QUERIES = {
   // 발송 관련
-  total_sent_today: `SELECT COUNT(*) FROM send_logs WHERE tenant_id='{tenantId}' AND DATE(created_at)=DATE('now')`,
-  total_sent_month: `SELECT COUNT(*) FROM send_logs WHERE tenant_id='{tenantId}' AND strftime('%Y-%m',created_at)=strftime('%Y-%m','now')`,
-  success_rate_today: `SELECT ROUND(CAST(SUM(status='success') AS REAL)/MAX(COUNT(*),1)*100,2) FROM send_logs WHERE tenant_id='{tenantId}' AND DATE(created_at)=DATE('now')`,
-  open_rate_today: `SELECT ROUND(CAST(COUNT(*) AS REAL)/(SELECT MAX(COUNT(*),1) FROM send_logs WHERE tenant_id='{tenantId}' AND status='success' AND DATE(created_at)=DATE('now'))*100,2) FROM analytics_events WHERE tenant_id='{tenantId}' AND event_type='open' AND day_bucket=DATE('now')`,
+  total_sent_today: `SELECT COUNT(*) FROM send_logs WHERE tenant_id='{tenantId}' AND created_at >= DATE('now') AND created_at < DATE('now','+1 day')`,
+  total_sent_month: `SELECT COUNT(*) FROM send_logs WHERE tenant_id='{tenantId}' AND created_at >= DATE('now','start of month') AND created_at < DATE('now','start of month','+1 month')`,
+  success_rate_today: `SELECT ROUND(CAST(SUM(status='success') AS REAL)/MAX(COUNT(*),1)*100,2) FROM send_logs WHERE tenant_id='{tenantId}' AND created_at >= DATE('now') AND created_at < DATE('now','+1 day')`,
+  open_rate_today: `SELECT ROUND(CAST(COUNT(*) AS REAL)/(SELECT MAX(COUNT(*),1) FROM send_logs WHERE tenant_id='{tenantId}' AND status='success' AND created_at >= DATE('now') AND created_at < DATE('now','+1 day'))*100,2) FROM analytics_events WHERE tenant_id='{tenantId}' AND event_type='open' AND day_bucket=DATE('now')`,
   active_subscriptions: `SELECT COUNT(*) FROM subscriptions WHERE tenant_id='{tenantId}' AND status='active'`,
   unread_notifications: `SELECT COUNT(*) FROM nc_notifications WHERE tenant_id='{tenantId}' AND is_read=0 AND is_archived=0`,
   open_incidents: `SELECT COUNT(*) FROM sla_incidents WHERE tenant_id='{tenantId}' AND status='open'`,

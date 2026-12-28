@@ -197,9 +197,9 @@ function getUsage(tenantId, period) {
   const actual = db.prepare(`
     SELECT CASE WHEN provider LIKE 'kakao%' THEN 'KAKAO' ELSE UPPER(type) END AS channel, COUNT(*) AS cnt
     FROM send_logs
-    WHERE tenant_id=? AND status='success' AND strftime('%Y-%m',created_at)=?
+    WHERE tenant_id=? AND status='success' AND created_at >= ? AND created_at < date(?, '+1 month')
     GROUP BY 1
-  `).all(tenantId, p);
+  `).all(tenantId, `${p}-01`, `${p}-01`);   // 날짜를 범위로 비교해야 색인을 탄다
   db.close();
 
   const usage = {};

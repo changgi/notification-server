@@ -28,9 +28,9 @@ function buildStats() {
   const rows   = db.prepare(`
     SELECT type, status, COUNT(*) as cnt
     FROM send_logs
-    WHERE date(created_at) = ?
+    WHERE created_at >= ? AND created_at < date(?, '+1 day')
     GROUP BY type, status
-  `).all(today);
+  `).all(today, today);
 
   const scheduled = db.prepare(`
     SELECT COUNT(*) as cnt FROM scheduled_jobs WHERE status = 'pending'

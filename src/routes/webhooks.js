@@ -161,7 +161,7 @@ router.post('/ses', express.json({ type: ['application/json', 'text/plain'] }), 
       return res.status(400).json({ success: false, message: 'SubscribeURL 이 AWS SNS 주소가 아닙니다' });
     }
     try {
-      await axios.get(confirmUrl.href, { maxRedirects: 0 });
+      await axios.get(confirmUrl.href, { maxRedirects: 0, timeout: 5000 });
       logger.info('SNS 구독 확인 완료', { topicArn: body.TopicArn });
     } catch (err) {
       logger.error('SNS 구독 확인 실패', { error: err.message });

@@ -165,6 +165,14 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_block_channel     ON blocklist(channel);
   CREATE INDEX IF NOT EXISTS idx_templates_name    ON templates(name);
   CREATE INDEX IF NOT EXISTS idx_send_logs_tenant  ON send_logs(tenant_id, created_at);
+  -- 상태·유형으로 거른 목록과 건수용. 이것이 없으면 "실패한 발송만 보기"가 그 테넌트의 이력 전체를 읽는다
+  -- (이력 30만 건에서 건수 한 번에 92ms — 그동안 서버의 다른 요청이 모두 기다린다).
+  CREATE INDEX IF NOT EXISTS idx_send_logs_tenant_status ON send_logs(tenant_id, status, created_at);
+  CREATE INDEX IF NOT EXISTS idx_send_logs_tenant_type   ON send_logs(tenant_id, type, created_at);
+  -- 기간별 집계(오늘·이번 달의 유형·상태·발송사별 건수: 일간 한도, 대시보드, 과금)를 이력 행을 열지 않고 색인만 읽어 계산한다
+  CREATE INDEX IF NOT EXISTS idx_send_logs_tenant_time ON send_logs(tenant_id, created_at, type, status, provider);
+  -- 전체 기간 요약(유형·발송사·상태별 건수)을 색인만 읽고 계산한다
+  CREATE INDEX IF NOT EXISTS idx_send_logs_tenant_summary ON send_logs(tenant_id, type, provider, status);
   CREATE INDEX IF NOT EXISTS idx_templates_tenant  ON templates(tenant_id);
   CREATE INDEX IF NOT EXISTS idx_sched_tenant      ON scheduled_jobs(tenant_id);
 `);

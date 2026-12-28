@@ -138,6 +138,7 @@ router.get('/templates', async (req, res) => {
     res.json({ success: true, data });
   } catch (err) {
     // 중계사(알리고) 쪽 실패·미설정: 이 서버의 오류가 아니므로 502
+    if (err.code === 'NOT_CONFIGURED') return res.status(503).json({ success: false, code: err.code, message: err.message });
     res.status(502).json({ success: false, message: `카카오 중계사 호출 실패: ${err.message}` });
   }
 });
@@ -151,6 +152,7 @@ router.get('/status/:mid', async (req, res) => {
     const data = await getAlimtalkStatus(req.params.mid);
     res.json({ success: true, data });
   } catch (err) {
+    if (err.code === 'NOT_CONFIGURED') return res.status(503).json({ success: false, code: err.code, message: err.message });
     res.status(502).json({ success: false, message: `카카오 중계사 호출 실패: ${err.message}` });
   }
 });

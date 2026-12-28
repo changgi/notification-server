@@ -160,6 +160,20 @@ describe('집계와 한도에서 빠져 있던 발송 경로', () => {
     } finally { db.prepare("UPDATE tenants SET daily_limit_kakao=0, daily_limit_sms=0 WHERE id='default'").run(); }
   });
 
+  test('카카오 설정이 없으면 템플릿·결과 조회도 중계사를 부르지 않고 503 으로 답한다', async () => {
+    const saved = process.env.KAKAO_API_KEY;
+    delete process.env.KAKAO_API_KEY;
+    axios.post.mockClear();
+    try {
+      const list = await get('/api/kakao/templates');
+      const status = await get('/api/kakao/status/12345');
+      expect([list.status, status.status]).toEqual([503, 503]);
+      expect(list.body).toMatchObject({ code: 'NOT_CONFIGURED' });
+      expect(list.body.message).toContain('KAKAO_API_KEY');
+      expect(axios.post).not.toHaveBeenCalled();     // "undefined" 키로 외부에 요청을 보내지 않는다
+    } finally { process.env.KAKAO_API_KEY = saved; }
+  });
+
   test('카카오 설정이 없으면 503 NOT_CONFIGURED 로 무엇이 빠졌는지 알려 준다', async () => {
     delete process.env.KAKAO_SENDER_KEY;
     try {
@@ -168,6 +182,22 @@ describe('집계와 한도에서 빠져 있던 발송 경로', () => {
       expect(r.body.code).toBe('NOT_CONFIGURED');
       expect(r.body.message).toContain('KAKAO_SENDER_KEY');
     } finally { Object.assign(process.env, KAKAO_ENV); }
+  });
+});
+
+describe('외부 호출의 시간 제한', () => {
+  test('SENS·카카오 호출에 시간 제한이 걸려 있다 (응답 없는 발송사에 요청이 끝없이 매달리지 않는다)', async () => {
+    axios.post.mockClear();
+    await post('/api/sms/send', { to: '01088880001', content: '시간 제한' });
+    const smsConfig = axios.post.mock.calls[0][2];
+    expect(smsConfig.timeout).toBeGreaterThanOrEqual(1000);
+    expect(smsConfig.timeout).toBeLessThanOrEqual(60000);
+
+    axios.post.mockClear();
+    axios.post.mockImplementation(async (url) => (String(url).includes('/token/') ? { data: { code: 0, token: 'tok' } } : { data: { code: 0, message: 'ok', mid: 1 } }));
+    await post('/api/kakao/alimtalk', { to: '01088880002', templateCode: 'T1' });
+    expect(axios.post.mock.calls.length).toBeGreaterThanOrEqual(2);
+    for (const call of axios.post.mock.calls) expect(call[2].timeout).toBeGreaterThanOrEqual(1000);
   });
 });
 
@@ -326,8 +356,38 @@ describe('일간 한도 계산', () => {
 
   test('발송 이력 전체를 훑지 않고 날짜 색인으로 센다 (이력이 쌓여도 발송마다 느려지지 않는다)', () => {
     const plan = tenants.dailyUsagePlan().map(r => r.detail).join(' | ');
-    expect(plan).toMatch(/USING INDEX idx_send_logs_tenant/);
+    expect(plan).toMatch(/USING (COVERING )?INDEX idx_send_logs_tenant/);
     expect(plan).not.toMatch(/SCAN send_logs(?! USING)/);
     expect(plan).toMatch(/created_at>\? AND created_at<\?/);
+  });
+});
+
+describe('발송 이력 목록의 조회 비용', () => {
+  const plan = (sql, params) => db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all(params).map(r => r.detail).join(' | ');
+
+  test('상태·유형으로 거른 건수는 색인만 읽고 센다 (이력 행을 하나씩 열어 보지 않는다)', () => {
+    const byStatus = plan('SELECT COUNT(*) AS total FROM send_logs WHERE status = @s AND tenant_id = @t', { s: 'failed', t: 'default' });
+    const byType   = plan('SELECT COUNT(*) AS total FROM send_logs WHERE type = @y AND tenant_id = @t', { y: 'SMS', t: 'default' });
+    expect(byStatus).toMatch(/USING COVERING INDEX idx_send_logs_tenant_status \(tenant_id=\? AND status=\?\)/);
+    expect(byType).toMatch(/USING COVERING INDEX idx_send_logs_tenant_type \(tenant_id=\? AND type=\?\)/);
+  });
+
+  test('상태로 거른 목록도 정렬을 따로 하지 않고 색인 순서대로 읽는다', () => {
+    const p = plan('SELECT * FROM send_logs WHERE status = @s AND tenant_id = @t ORDER BY created_at DESC LIMIT 20 OFFSET 0', { s: 'failed', t: 'default' });
+    expect(p).toMatch(/USING INDEX idx_send_logs_tenant_status/);
+    expect(p).not.toMatch(/TEMP B-TREE/);
+  });
+
+  test('거른 목록의 결과와 건수가 맞다', async () => {
+    const t = (await post('/api/tenants', { name: 'log-list' })).body.data.id;
+    const T = { ...AUTH, 'X-Tenant-ID': t };
+    const ins = db.prepare("INSERT INTO send_logs (tenant_id, type, provider, recipient, content, status, created_at) VALUES (?,?,?,?,?,?,datetime('now', ?))");
+    for (let i = 0; i < 30; i++) ins.run(t, i % 3 ? 'EMAIL' : 'SMS', 'smtp', `l${i}`, 'c', i % 5 ? 'success' : 'failed', `-${i} minutes`);
+    const failed = (await request(app).get('/api/logs?status=failed&limit=4').set(T)).body;
+    expect(failed.pagination.total).toBe(6);
+    expect(failed.data.map(r => r.recipient)).toEqual(['l0', 'l5', 'l10', 'l15']);   // 최신 순
+    const sms = (await request(app).get('/api/logs?type=SMS&limit=100').set(T)).body;
+    expect(sms.pagination.total).toBe(10);
+    expect(sms.data.every(r => r.type === 'SMS')).toBe(true);
   });
 });

@@ -80,6 +80,7 @@ async function compose({
 
   try {
     const res = await fetch(ANTHROPIC_URL, {
+      signal: AbortSignal.timeout(30000),   // 응답이 없으면 30초 뒤에 끊는다
       method : 'POST',
       headers: anthropicHeaders(),
       body   : JSON.stringify({

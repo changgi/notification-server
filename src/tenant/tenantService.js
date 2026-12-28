@@ -212,15 +212,15 @@ function getTenantStats(tenantId, { from, to } = {}) {
       SUM(CASE WHEN status = 'success' THEN 1 ELSE 0 END) as success,
       SUM(CASE WHEN status = 'failed'  THEN 1 ELSE 0 END) as failed
     FROM send_logs
-    WHERE tenant_id = ? AND date(created_at) BETWEEN ? AND ?
+    WHERE tenant_id = ? AND created_at >= ? AND created_at < date(?, '+1 day')
     GROUP BY type
   `).all(tenantId, from, to);
 
   const todayUsage = db.prepare(`
     SELECT ${LOG_CHANNEL_SQL} AS type, COUNT(*) as used FROM send_logs
-    WHERE tenant_id = ? AND date(created_at) = ?
+    WHERE tenant_id = ? AND created_at >= ? AND created_at < date(?, '+1 day')
     GROUP BY 1
-  `).all(tenantId, today);
+  `).all(tenantId, today, today);
 
   const tenant = getTenant(tenantId);
   const limits = {

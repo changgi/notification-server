@@ -6,6 +6,8 @@ const { assertNotBlocked } = require('./optOutGate');
 const { announceSent } = require('./announce');
 
 const SENS_BASE_URL = 'https://sens.apigw.ntruss.com';
+// 발송사가 응답하지 않을 때 요청이 끝없이 매달리지 않게 한다 (기본 10초)
+const SENS_TIMEOUT_MS = Math.max(1000, parseInt(process.env.SENS_TIMEOUT_MS, 10) || 10000);
 
 /**
  * SENS API 인증 헤더 생성
@@ -55,6 +57,7 @@ async function sendSms({ to, content, type = 'SMS', subject }) {
   logger.info('SENS SMS 발송 시도', { to, type });
 
   const response = await axios.post(`${SENS_BASE_URL}${urlPath}`, body, {
+    timeout: SENS_TIMEOUT_MS,
     headers: {
       'Content-Type': 'application/json; charset=utf-8',
       'x-ncp-apigw-timestamp': timestamp,
@@ -110,6 +113,7 @@ async function sendSmsBulk({ messages, type = 'SMS' }) {
   logger.info('SENS 대량 SMS 발송 시도', { count: messages.length, type });
 
   const response = await axios.post(`${SENS_BASE_URL}${urlPath}`, body, {
+    timeout: SENS_TIMEOUT_MS,
     headers: {
       'Content-Type': 'application/json; charset=utf-8',
       'x-ncp-apigw-timestamp': timestamp,
@@ -145,6 +149,7 @@ async function getSmsStatus(requestId) {
   const signature = makeSignature('GET', urlPath, timestamp);
 
   const response = await axios.get(`${SENS_BASE_URL}${urlPath}`, {
+    timeout: SENS_TIMEOUT_MS,
     headers: {
       'x-ncp-apigw-timestamp': timestamp,
       'x-ncp-iam-access-key': process.env.NAVER_ACCESS_KEY,

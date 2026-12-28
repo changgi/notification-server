@@ -111,7 +111,7 @@ async function sendSlack({ title, message, color, isCritical }) {
     }],
   };
 
-  await axios.post(SLACK_WEBHOOK_URL, payload);
+  await axios.post(SLACK_WEBHOOK_URL, payload, { timeout: 5000 });
   logger.info('Slack 알림 발송 완료', { title });
 }
 

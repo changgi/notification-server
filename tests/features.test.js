@@ -200,6 +200,22 @@ describe('이벤트 스트리밍', () => {
     expect((await get('/api/streaming/events/replay.case')).body.data).toHaveLength(3);
   });
 
+  test('응답하지 않는 수신 서버에는 시간 제한이 걸린다', async () => {
+    const hang = http.createServer(() => { /* 응답하지 않는다 */ });
+    await new Promise(r => hang.listen(0, '127.0.0.1', r));
+    process.env.WEBHOOK_TIMEOUT_MS = '300';
+    try {
+      const { safeFetch } = require('../src/utils/safeFetch');
+      const started = Date.now();
+      await expect(safeFetch(`http://127.0.0.1:${hang.address().port}/slow`, { method: 'POST', body: '{}' })).rejects.toThrow();
+      expect(Date.now() - started).toBeLessThan(3000);
+    } finally {
+      delete process.env.WEBHOOK_TIMEOUT_MS;
+      hang.closeAllConnections();
+      await new Promise(r => hang.close(r));
+    }
+  }, 15000);
+
   test('토픽 목록의 이벤트 수·구독 수가 실제 개수와 같다', async () => {
     await post('/api/streaming/topics', { name: 'count.case', retentionH: 1 });
     await post('/api/streaming/subscribe/webhook', { topic: 'count.case', name: 'a', endpointUrl: `${hookUrl}/c1` });

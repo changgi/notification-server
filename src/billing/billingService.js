@@ -118,7 +118,7 @@ function computeLineItems(db, tenantId, periodStart, periodEnd) {
     SELECT CASE WHEN provider LIKE 'kakao%' THEN 'KAKAO' ELSE UPPER(type) END AS channel, COUNT(*) AS count
     FROM send_logs
     WHERE tenant_id=? AND status='success'
-      AND DATE(created_at) >= ? AND DATE(created_at) <= ?
+      AND created_at >= ? AND created_at < date(?, '+1 day')
     GROUP BY 1 ORDER BY 1
   `).all(tenantId, periodStart, periodEnd);
 

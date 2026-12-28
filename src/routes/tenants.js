@@ -115,9 +115,9 @@ router.get('/:id/quota', (req, res) => {
   const today = new Date().toISOString().slice(0, 10);
   const usage = db.prepare(`
     SELECT type, COUNT(*) as used FROM send_logs
-    WHERE tenant_id = ? AND date(created_at) = ?
+    WHERE tenant_id = ? AND created_at >= ? AND created_at < date(?, '+1 day')
     GROUP BY type
-  `).all(req.params.id, today);
+  `).all(req.params.id, today, today);
 
   const usageMap = Object.fromEntries(usage.map(r => [r.type, r.used]));
   const quota = {

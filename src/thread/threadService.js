@@ -143,6 +143,7 @@ async function summarizeThread(threadId) {
 
   try {
     const res = await fetch('https://api.anthropic.com/v1/messages', {
+      signal: AbortSignal.timeout(30000),   // 응답이 없으면 30초 뒤에 끊는다
       method : 'POST',
       headers: { 'Content-Type': 'application/json' },
       body   : JSON.stringify({

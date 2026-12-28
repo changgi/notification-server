@@ -68,10 +68,15 @@ async function assertPublicUrl(rawUrl) {
   return url;
 }
 
-/** 외부 공개 주소로만 나가는 fetch. 리다이렉트는 따라가지 않는다. */
+/**
+ * 외부 공개 주소로만 나가는 fetch. 리다이렉트는 따라가지 않는다.
+ * 부르는 쪽이 signal 을 주지 않으면 WEBHOOK_TIMEOUT_MS(기본 10초) 뒤에 끊는다 —
+ * 응답하지 않는 수신 서버 때문에 요청·작업이 끝없이 매달리지 않게 한다.
+ */
 async function safeFetch(rawUrl, options = {}) {
   const url = await assertPublicUrl(rawUrl);
-  return fetch(url, { ...options, redirect: 'manual' });
+  const timeoutMs = Math.max(100, parseInt(process.env.WEBHOOK_TIMEOUT_MS, 10) || 10000);
+  return fetch(url, { signal: AbortSignal.timeout(timeoutMs), ...options, redirect: 'manual' });
 }
 
 module.exports = { safeFetch, assertPublicUrl, isPrivateAddress, UnsafeUrlError };

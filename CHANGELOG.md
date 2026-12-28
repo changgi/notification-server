@@ -119,9 +119,12 @@ GitHub 공개 준비. 서버를 실제로 띄우고 테스트·정적 점검 도
 - **DB 연결 공유** (`src/db/connection.js`): 서비스 함수가 불릴 때마다 SQLite 파일을 새로 열던 것을 프로세스당 하나의 연결로 바꿨다. 연결을 열 때마다 스키마(표·인덱스 400여 개)를 다시 읽느라 조회 한 번에 1.2ms 가 들었다. 같은 측정에서 이메일 발송 초당 31 → 171건, `/api/analytics/summary` 306 → 2,012건, `/healthz` 512 → 3,078건
 - 일간 한도 확인이 발송할 때마다 그 테넌트의 발송 이력 전체를 훑던 것을 날짜 색인을 타게 바꿨다 (이력 3만 건에서 3.0ms → 0.18ms)
 - `SMTP_POOL=true` 로 SMTP 접속 재사용 (기본 꺼짐)
+- 발송 이력 색인 4개 추가, 날짜 조건을 범위 비교로 변경: 이력 30만 건에서 대시보드·통계·과금 조회가 100~218ms → 12~23ms, 상태별 건수 92ms → 0.7ms
 - `npm run bench` — 간이 부하 측정 도구
 
 ### Fixed
+- NAVER SENS·카카오 중계사·웹훅·Slack·AI 호출에 시간 제한이 없어, 상대가 응답하지 않으면 요청이 끝없이 매달리던 문제 (`SENS_TIMEOUT_MS`, `KAKAO_TIMEOUT_MS`, `WEBHOOK_TIMEOUT_MS`, 기본 10초)
+- 카카오 설정이 없을 때 템플릿·결과 조회가 "undefined" 키로 중계사를 호출하던 문제 (503 `NOT_CONFIGURED`)
 - 서버가 뜬 직후 요청이 겹치면 Redis 가 있는데도 "없음"으로 판정해 큐를 쓰지 않던 문제
 - 일간 한도의 "오늘"이 UTC 날짜로 계산돼, 서버 시간대가 UTC 가 아니면 발송 이력의 날짜(현지 시간)와 어긋나던 문제
 - 수정 API 에 JSON 불리언(`{ "isActive": false }`)을 보내면 500 이 나던 문제. SQL 바인딩 직전에 true/false 를 1/0 으로 바꾼다 (`src/db/bindBooleans.js`)
@@ -152,7 +155,7 @@ GitHub 공개 준비. 서버를 실제로 띄우고 테스트·정적 점검 도
 - 검증 도구: `npm run verify` (= `check` · `lint` · `check:sql` · `check:docs` · `test` · `smoke`)
   - `check:sql` — 코드의 모든 SQL 을 실제 스키마에 대해 준비해 본다 (조건부로 조립되는 쿼리의 없는 컬럼도 잡도록 보강)
   - `check:docs` — 문서·SDK·CLI·관리 화면의 경로와 환경 변수 이름을 실제 코드와 대조한다
-- 테스트 298 → 679 (전부 통과). 본문에 적은 ID 로 다른 테넌트를 가리키는 경우를 확인하는 `crossRef.test.js` 추가. 집계·한도·시간대를 확인하는 `metrics.test.js`, 청구 금액을 확인하는 `billing.test.js`, 부가 기능의 결과를 확인하는 `features.test.js` 추가. 실제 Redis 로 큐 모드를 확인하는 `queue.redis.test.js` 추가. Node 20·22 에서 확인. 서버를 실제 프로세스로 띄우는 `process.e2e.test.js` 추가 실제 스키마를 쓰는 테스트 환경(`tests/helpers/`),
+- 테스트 298 → 685 (전부 통과). 본문에 적은 ID 로 다른 테넌트를 가리키는 경우를 확인하는 `crossRef.test.js` 추가. 집계·한도·시간대를 확인하는 `metrics.test.js`, 청구 금액을 확인하는 `billing.test.js`, 부가 기능의 결과를 확인하는 `features.test.js` 추가. 실제 Redis 로 큐 모드를 확인하는 `queue.redis.test.js` 추가. Node 20·22 에서 확인. 서버를 실제 프로세스로 띄우는 `process.e2e.test.js` 추가 실제 스키마를 쓰는 테스트 환경(`tests/helpers/`),
   전송 계층만 대체하는 `delivery.test.js`, 로컬 SMTP 서버로 실제 전송하는 `smtp.e2e.test.js`,
   테넌트 조회 누출 전수 검사 `tenantLeak.test.js`, `security.test.js`, `ownership.test.js`, `ssrf.test.js`, `jobScheduler.test.js`
 - `GET /` 서버 정보, `GET /api/contacts/groups/:id/members`, `POST /api/contacts/groups/:id/broadcast`

@@ -22,15 +22,16 @@ const WIDGET_TYPES = {
 };
 
 // ── 내장 데이터 소스 ──────────────────────────────────────────────
+// 날짜는 함수로 감싸지 않고 범위로 비교한다 — DATE(created_at)=… 는 색인을 못 타서 그 테넌트의 이력 전체를 읽는다.
 const DATA_SOURCES = {
   sends_today: (db, tenantId) =>
-    db.prepare("SELECT COUNT(*) AS value FROM send_logs WHERE tenant_id=? AND DATE(created_at)=DATE('now')").get(tenantId)?.value || 0,
+    db.prepare("SELECT COUNT(*) AS value FROM send_logs WHERE tenant_id=? AND created_at >= DATE('now') AND created_at < DATE('now','+1 day')").get(tenantId)?.value || 0,
 
   sends_month: (db, tenantId) =>
-    db.prepare("SELECT COUNT(*) AS value FROM send_logs WHERE tenant_id=? AND strftime('%Y-%m',created_at)=strftime('%Y-%m','now')").get(tenantId)?.value || 0,
+    db.prepare("SELECT COUNT(*) AS value FROM send_logs WHERE tenant_id=? AND created_at >= DATE('now','start of month') AND created_at < DATE('now','start of month','+1 month')").get(tenantId)?.value || 0,
 
   success_rate: (db, tenantId) => {
-    const r = db.prepare("SELECT ROUND(CAST(SUM(status='success') AS REAL)/MAX(COUNT(*),1)*100,2) AS value FROM send_logs WHERE tenant_id=? AND DATE(created_at)=DATE('now')").get(tenantId);
+    const r = db.prepare("SELECT ROUND(CAST(SUM(status='success') AS REAL)/MAX(COUNT(*),1)*100,2) AS value FROM send_logs WHERE tenant_id=? AND created_at >= DATE('now') AND created_at < DATE('now','+1 day')").get(tenantId);
     return r?.value || 0;
   },
 
@@ -53,7 +54,7 @@ const DATA_SOURCES = {
   },
 
   channel_breakdown: (db, tenantId) =>
-    db.prepare("SELECT type AS label, COUNT(*) AS value FROM send_logs WHERE tenant_id=? AND DATE(created_at)=DATE('now') GROUP BY type").all(tenantId),
+    db.prepare("SELECT type AS label, COUNT(*) AS value FROM send_logs WHERE tenant_id=? AND created_at >= DATE('now') AND created_at < DATE('now','+1 day') GROUP BY type").all(tenantId),
 
   top_templates: (db, tenantId) => {
     try {

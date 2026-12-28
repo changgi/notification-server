@@ -48,16 +48,16 @@ router.get('/summary', require('../auth/apiKeyAuth').requireApiKey('admin'), (re
     const today = new Date().toISOString().slice(0, 10);
     const todayStats = db.prepare(`
       SELECT type, status, COUNT(*) as cnt
-      FROM send_logs WHERE date(created_at) = ? AND tenant_id = ? GROUP BY type, status
-    `).all(today, req.tenantId);
+      FROM send_logs WHERE tenant_id = ? AND created_at >= ? AND created_at < date(?, '+1 day') GROUP BY type, status
+    `).all(req.tenantId, today, today);   // 날짜를 범위로 비교해야 색인을 탄다
 
     // 이번 달 발송 요약
     const thisMonth = today.slice(0, 7);
     const monthStats = db.prepare(`
       SELECT type, COUNT(*) as cnt,
         SUM(CASE WHEN status = 'success' THEN 1 ELSE 0 END) as success
-      FROM send_logs WHERE strftime('%Y-%m', created_at) = ? AND tenant_id = ? GROUP BY type
-    `).all(thisMonth, req.tenantId);
+      FROM send_logs WHERE tenant_id = ? AND created_at >= ? AND created_at < date(?, '+1 month') GROUP BY type
+    `).all(req.tenantId, `${thisMonth}-01`, `${thisMonth}-01`);
 
     // 최근 24시간 시간대별 발송
     const hourly = db.prepare(`

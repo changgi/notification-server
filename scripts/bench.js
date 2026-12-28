@@ -22,6 +22,7 @@ const CONCURRENCY = parseInt(process.env.BENCH_CONCURRENCY, 10) || 20;
 const SECONDS     = parseFloat(process.env.BENCH_SECONDS) || 5;
 const SEED        = parseInt(process.env.BENCH_SEED, 10) || 2000;
 const ONLY        = process.env.BENCH_ONLY || '';
+const ROUNDS      = parseInt(process.env.BENCH_ROUNDS, 10) || 1;   // 같은 경로들을 몇 번 되풀이할지 (메모리가 계속 느는지 볼 때)
 const KEY         = 'bench-master-key-0123456789abcdef';
 
 const freePort = () => new Promise((resolve) => { const s = net.createServer(); s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => resolve(p)); }); });
@@ -124,6 +125,7 @@ async function main() {
     db.transaction(() => {
       for (let i = 0; i < SEED; i++) ins.run(i % 3 ? 'EMAIL' : 'SMS', i % 3 ? 'smtp' : 'sens', `user${i % 500}@bench.test`, '제목', '본문 '.repeat(20), i % 10 ? 'success' : 'failed', `-${i % 720} hours`);
     })();
+    db.prepare("UPDATE tenants SET daily_limit_sms=0, daily_limit_email=0, daily_limit_kakao=0 WHERE id='default'").run();   // 일간 한도에 걸리지 않게
     db.close();
     const tpl = await callJson(port, 'POST', '/api/templates', { name: 'bench-tpl', type: 'EMAIL', subject: '안녕하세요 {{name}}', content: '<p>{{name}} 님, 주문 {{orderId}} 이 접수되었습니다.</p>' });
     if (!tpl || !tpl.data || !tpl.data.id) throw new Error('템플릿을 만들지 못했습니다');
@@ -139,17 +141,23 @@ async function main() {
       ['POST /api/email/send (본문 직접)',        (i) => call('POST', '/api/email/send', { to: `rcpt${i}@bench.test`, subject: `측정 ${i}`, text: '본문' })],
       ['POST /api/email/send-template',           (i) => call('POST', '/api/email/send-template', { to: `tpl${i}@bench.test`, template: tpl.data.id, variables: { name: '홍길동', orderId: i } })],
     ].filter(([name]) => !ONLY || name.includes(ONLY));
+    const rounds = Array.from({ length: ROUNDS }, () => scenarios).flat();
 
     console.log(`\n부하 측정 — 동시 ${CONCURRENCY}, 경로마다 ${SECONDS}초, 발송 이력 ${SEED}건, Node ${process.version}, CPU ${os.cpus().length}개\n`);
     console.log('경로'.padEnd(36) + '초당 처리'.padStart(8) + '   p50'.padStart(9) + '   p95'.padStart(9) + '   p99'.padStart(9) + '   성공/전체');
     const results = [];
-    for (const [name, fn] of scenarios) {
+    // 서버 프로세스의 메모리(RSS, MB). 리눅스에서만 읽는다 — 경로를 돌 때마다 계속 늘기만 하는지 본다.
+    const rssMb = () => { try { return Math.round(parseInt(/VmRSS:\s+(\d+)/.exec(fs.readFileSync(`/proc/${server.pid}/status`, 'utf8'))[1], 10) / 1024); } catch { return null; } };
+    const rssStart = rssMb();
+    for (const [name, fn] of rounds) {
       const r = await run(name, fn);
+      r.rssMb = rssMb();
       results.push(r);
       const bad = Object.entries(r.statuses).filter(([s]) => !(s >= 200 && s < 300)).map(([s, c]) => `${s}×${c}`).join(' ');
       console.log(name.padEnd(36) + r.rps.toFixed(0).padStart(8) + `${r.p50.toFixed(1)}ms`.padStart(10) + `${r.p95.toFixed(1)}ms`.padStart(10) + `${r.p99.toFixed(1)}ms`.padStart(10) + `   ${r.ok}/${r.total}` + (bad ? `  (${bad})` : ''));
     }
     console.log(`\n테스트용 SMTP 서버가 받은 메일: ${mails}통`);
+    if (rssStart !== null) console.log(`서버 메모리(RSS): 시작 ${rssStart}MB → ${results.map(r => r.rssMb).join(' → ')}MB`);
     if (process.env.BENCH_JSON) fs.writeFileSync(process.env.BENCH_JSON, JSON.stringify(results, null, 2));
     const failed = results.filter(r => r.ok !== r.total);
     if (failed.length) { console.log(`\n실패한 요청이 있는 경로: ${failed.map(r => r.name).join(', ')}`); process.exitCode = 1; }

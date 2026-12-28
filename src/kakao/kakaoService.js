@@ -16,7 +16,13 @@ const KAKAO_BASE = 'https://kakaoapi.aligo.in'; // 알리고 카카오 API (대�
  */
 
 // ── 토큰 발급 (알리고는 매 호출마다 토큰 생성) ────────
+// 중계사가 응답하지 않을 때 요청이 끝없이 매달리지 않게 한다
+const KAKAO_TIMEOUT_MS = Math.max(1000, parseInt(process.env.KAKAO_TIMEOUT_MS, 10) || 10000);
+const kakaoHttp = { timeout: KAKAO_TIMEOUT_MS };
+
 async function getToken() {
+  // 설정이 없으면 "undefined" 키로 중계사를 부르지 않고 바로 알려 준다
+  requireEnv('카카오 알림톡', ['KAKAO_API_KEY', 'KAKAO_USER_ID']);
   const apiKey  = process.env.KAKAO_API_KEY;
   const userId  = process.env.KAKAO_USER_ID;
   const ts      = Math.floor(Date.now() / 1000).toString();
@@ -24,7 +30,7 @@ async function getToken() {
 
   const res = await axios.post(`${KAKAO_BASE}/akv10/token/create/30/s/`,
     new URLSearchParams({ apikey: apiKey, userid: userId, timestamp: ts, token }),
-    { headers: { 'Content-Type': 'application/x-www-form-urlencoded' } }
+    { headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, ...kakaoHttp }
   );
 
   if (res.data.code !== 0) throw new Error(`카카오 토큰 발급 실패: ${res.data.message}`);
@@ -87,6 +93,7 @@ async function sendAlimtalk({ to, templateCode, variables = {}, fallbackSms = tr
 
   const res = await axios.post(`${KAKAO_BASE}/akv10/alimtalk/send/`, params, {
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    ...kakaoHttp,
   });
 
   if (res.data.code !== 0) {
@@ -147,6 +154,7 @@ async function sendAlimtalkBulk({ messages, templateCode, fallbackSms = true }) 
 
   const res = await axios.post(`${KAKAO_BASE}/akv10/alimtalk/send/`, params, {
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    ...kakaoHttp,
   });
 
   if (res.data.code !== 0) {
@@ -211,6 +219,7 @@ async function sendFriendtalk({ to, content, imageUrl, buttons = [] }) {
 
   const res = await axios.post(`${KAKAO_BASE}/akv10/friendtalk/send/`, params, {
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    ...kakaoHttp,
   });
 
   if (res.data.code !== 0) {
@@ -224,6 +233,7 @@ async function sendFriendtalk({ to, content, imageUrl, buttons = [] }) {
 
 // ── 알림톡 템플릿 목록 조회 ──────────────────────────
 async function getTemplateList() {
+  requireEnv('카카오 알림톡', ['KAKAO_API_KEY', 'KAKAO_USER_ID', 'KAKAO_SENDER_KEY']);
   const apiKey  = process.env.KAKAO_API_KEY;
   const userId  = process.env.KAKAO_USER_ID;
   const senderKey = process.env.KAKAO_SENDER_KEY;
@@ -231,7 +241,7 @@ async function getTemplateList() {
 
   const res = await axios.post(`${KAKAO_BASE}/akv10/template/list/`, new URLSearchParams({
     apikey: apiKey, userid: userId, token, timestamp: ts, senderkey: senderKey,
-  }), { headers: { 'Content-Type': 'application/x-www-form-urlencoded' } });
+  }), { headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, ...kakaoHttp });
 
   return res.data;
 }
@@ -245,7 +255,7 @@ async function getAlimtalkStatus(mid) {
   const res = await axios.post(`${KAKAO_BASE}/akv10/alimtalk/sent/`, new URLSearchParams({
     apikey: apiKey, userid: userId, token, timestamp: ts,
     mid, page: 1, limit: 30,
-  }), { headers: { 'Content-Type': 'application/x-www-form-urlencoded' } });
+  }), { headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, ...kakaoHttp });
 
   return res.data;
 }
