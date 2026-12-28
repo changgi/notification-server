@@ -174,3 +174,60 @@ describe('본문 값이 경로의 ID 를 덮어쓰는 경우', () => {
     await expect(digest.queueItem({ tenantId: 'someone-else', configId: cfgA, recipient: 'x@test.com', title: 't', body: 'b' })).rejects.toThrow(/없음/);
   });
 });
+
+describe('마켓플레이스: 비공개로 돌린 목록', () => {
+  let listing;
+  beforeAll(async () => {
+    const A_ = as(A);
+    const pub = await A_.post('/api/marketplace/publish', { name: 'A 비공개 템플릿', category: 'general', channel: 'EMAIL', subject: '비공개 제목', body: 'A 내부용 본문 PRIVATE-LISTING' });
+    expect(pub.status).toBe(201);
+    listing = pub.body.data.id;
+    const hide = await A_.patch(`/api/marketplace/${listing}`, { isPublic: false });
+    expect(hide.status).toBe(200);
+    expect(hide.body.data.is_public).toBe(false);
+  });
+
+  test('다른 테넌트는 비공개 목록을 조회·복제·설치·평가할 수 없다', async () => {
+    const B_ = as(B);
+    const one = await B_.get(`/api/marketplace/${listing}`);
+    const fork = await B_.post(`/api/marketplace/${listing}/fork`, { name: '훔친 사본' });
+    const inst = await B_.post(`/api/marketplace/${listing}/install`, {});
+    const rate = await B_.post(`/api/marketplace/${listing}/rate`, { rating: 1 });
+    const list = await B_.get('/api/marketplace');
+    expect(dump(one, fork, inst, rate, list)).not.toContain('PRIVATE-LISTING');
+    expect([one.status, fork.status, inst.status, rate.status]).toEqual([404, 400, 400, 400]);
+    expect(db.prepare("SELECT COUNT(*) AS c FROM marketplace_listings WHERE name='훔친 사본'").get().c).toBe(0);
+    expect(db.prepare('SELECT COUNT(*) AS c FROM marketplace_ratings WHERE listing_id=?').get(listing).c).toBe(0);
+  });
+
+  test('만든 테넌트는 자기 비공개 목록을 볼 수 있고, 다시 공개하면 다른 테넌트도 볼 수 있다', async () => {
+    const A_ = as(A), B_ = as(B);
+    expect((await A_.get(`/api/marketplace/${listing}`)).body.data.body).toContain('PRIVATE-LISTING');
+    await A_.patch(`/api/marketplace/${listing}`, { isPublic: true });
+    expect((await B_.get(`/api/marketplace/${listing}`)).status).toBe(200);
+    expect((await B_.post(`/api/marketplace/${listing}/rate`, { rating: 5 })).status).toBe(200);
+  });
+});
+
+describe('배달 보고서: 본문의 messageId', () => {
+  test('다른 테넌트의 메시지 ID 로 보고서를 만들어 그 보고서를 읽거나 덮어쓸 수 없다', async () => {
+    const A_ = as(A), B_ = as(B);
+    const made = await A_.post('/api/delivery', { messageId: 'msg-a-secret-1', channel: 'SMS', recipient: '01099990001', provider: 'sens' });
+    expect(made.status).toBeLessThan(300);
+    await A_.patch('/api/delivery/msg-a-secret-1/status', { status: 'delivered' });
+    const before = db.prepare("SELECT * FROM delivery_reports WHERE message_id='msg-a-secret-1'").get();
+    expect(before.status).toBe('delivered');
+
+    const r = await B_.post('/api/delivery', { messageId: 'msg-a-secret-1', channel: 'EMAIL', recipient: 'x@b-corp.test' });
+    expect(dump(r)).not.toContain('01099990001');
+    expect(r.status).toBe(409);
+    expect(db.prepare("SELECT * FROM delivery_reports WHERE message_id='msg-a-secret-1'").get()).toEqual(before);
+  });
+
+  test('자기 메시지 ID 로 다시 보내면 같은 보고서가 갱신된다', async () => {
+    const A_ = as(A);
+    const again = await A_.post('/api/delivery', { messageId: 'msg-a-secret-1', channel: 'SMS', recipient: '01099990001' });
+    expect(again.status).toBeLessThan(300);
+    expect(db.prepare("SELECT COUNT(*) AS c FROM delivery_reports WHERE message_id='msg-a-secret-1'").get().c).toBe(1);
+  });
+});

@@ -59,17 +59,33 @@ function initDeliveryTables() {
 
 // ── 리포트 생성 / 업데이트 ────────────────────────────────────────
 function createReport({ tenantId = 'default', messageId, logId, channel, recipient, provider, metadata }) {
+  if (!channel || !recipient) { const err = new Error('channel, recipient 필수'); err.status = 400; throw err; }
   const db = getDb();
   const now = new Date().toISOString();
   const mid = messageId || `msg_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
-  const id  = db.prepare(`
-    INSERT INTO delivery_reports
-      (tenant_id,message_id,log_id,channel,recipient,status,provider,sent_at,metadata)
-    VALUES(?,?,?,?,?,'sent',?,?,?)
-    ON CONFLICT(message_id) DO UPDATE SET
-      status=excluded.status, sent_at=excluded.sent_at, updated_at=CURRENT_TIMESTAMP
-  `).run(tenantId, mid, logId || null, channel.toUpperCase(), recipient,
-         provider || null, now, metadata ? JSON.stringify(metadata) : null).lastInsertRowid;
+
+  // 같은 메시지 ID 의 보고서가 이미 있으면 그것을 갱신한다 — 단, 자기 테넌트의 것일 때만.
+  // (이전에는 테넌트를 보지 않고 갱신해, 메시지 ID 만 알면 다른 테넌트의 보고서 상태를 되돌리고 내용을 받아 볼 수 있었다.
+  //  갱신 뒤 이벤트를 남기는 단계도 잘못된 번호를 써서, 자기 보고서를 다시 보내는 것조차 실패했다)
+  const existing = db.prepare('SELECT id, tenant_id FROM delivery_reports WHERE message_id=?').get(mid);
+  if (existing && (existing.tenant_id || 'default') !== tenantId) {
+    db.close();
+    const err = new Error('이미 쓰이고 있는 messageId 입니다');
+    err.status = 409;
+    throw err;
+  }
+  let id;
+  if (existing) {
+    id = existing.id;
+    db.prepare("UPDATE delivery_reports SET status='sent', sent_at=?, updated_at=CURRENT_TIMESTAMP WHERE id=?").run(now, id);
+  } else {
+    id = db.prepare(`
+      INSERT INTO delivery_reports
+        (tenant_id,message_id,log_id,channel,recipient,status,provider,sent_at,metadata)
+      VALUES(?,?,?,?,?,'sent',?,?,?)
+    `).run(tenantId, mid, logId || null, String(channel).toUpperCase(), recipient,
+           provider || null, now, metadata ? JSON.stringify(metadata) : null).lastInsertRowid;
+  }
   _addEvent(db, id, 'sent');
   db.close();
   return getReport(mid);

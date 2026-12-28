@@ -103,9 +103,13 @@ function listListings({
   return { data: rows.map(_parseListing), pagination: { page: pg, limit: lim, total, totalPages: Math.ceil(total / lim) } };
 }
 
-function getListing(id) {
+// 공개된 목록이거나, 요청한 테넌트가 만든 목록일 때만 보인다.
+// (이전에는 비공개로 돌린 목록도 번호만 알면 조회·복제·평가할 수 있었다)
+const VISIBLE = '(is_public=1 OR tenant_id=?)';
+
+function getListing(id, tenantId = null) {
   const db = getDb();
-  const l  = db.prepare('SELECT * FROM marketplace_listings WHERE id=?').get(id);
+  const l  = db.prepare(`SELECT * FROM marketplace_listings WHERE id=? AND ${VISIBLE}`).get(id, tenantId);
   if (!l) { db.close(); return null; }
   const ratings = db.prepare('SELECT * FROM marketplace_ratings WHERE listing_id=? ORDER BY created_at DESC LIMIT 10').all(id);
   db.close();
@@ -184,7 +188,7 @@ function install(listingId, tenantId = 'default', options = {}) {
  */
 function fork(listingId, tenantId = 'default', { name, author } = {}) {
   const db = getDb();
-  const l  = db.prepare('SELECT * FROM marketplace_listings WHERE id=?').get(listingId);
+  const l  = db.prepare(`SELECT * FROM marketplace_listings WHERE id=? AND ${VISIBLE}`).get(listingId, tenantId);
   if (!l) { db.close(); throw new Error('리스팅 없음'); }
 
   const id = db.prepare(`
@@ -206,6 +210,7 @@ function fork(listingId, tenantId = 'default', { name, author } = {}) {
 function rate(listingId, tenantId = 'default', { rating, review } = {}) {
   if (!rating || rating < 1 || rating > 5) throw new Error('rating 1~5 필수');
   const db = getDb();
+  if (!db.prepare(`SELECT id FROM marketplace_listings WHERE id=? AND ${VISIBLE}`).get(listingId, tenantId)) { db.close(); throw new Error('리스팅 없음'); }
   db.prepare(`
     INSERT INTO marketplace_ratings(listing_id,tenant_id,rating,review)
     VALUES(?,?,?,?)

@@ -58,10 +58,10 @@ router.get('/:messageId', (req, res) => {
  */
 router.post('/', (req, res) => {
   try {
-    const rep = createReport({ tenantId: req.tenantId, ...req.body });
+    const rep = createReport({ ...req.body, tenantId: req.tenantId });
     res.status(201).json({ success: true, data: rep });
   } catch (err) {
-    res.status(400).json({ success: false, message: err.message });
+    res.status(err.status || 400).json({ success: false, message: err.message });
   }
 });
 

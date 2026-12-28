@@ -5,6 +5,7 @@
 'use strict';
 const path = require('path');
 const fs = require('fs');
+require('./bindBooleans');   // true/false 를 1/0 으로 바인딩 (모든 서비스가 이 파일을 거친다)
 
 const DB_PATH = process.env.DB_PATH
   ? path.resolve(process.env.DB_PATH)

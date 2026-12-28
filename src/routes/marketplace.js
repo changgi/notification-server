@@ -23,14 +23,21 @@ router.get('/stats', (req, res) => {
   res.json({ success: true, data: getStats() });
 });
 
-router.get('/:id', (req, res) => {
-  const l = getListing(parseInt(req.params.id));
-  if (!l) return res.status(404).json({ success: false, message: '리스팅 없음' });
+router.get('/:id', (req, res, next) => {
+  const l = getListing(parseInt(req.params.id));     // 인증 없이는 공개 목록만
+  if (!l) return next();                              // 비공개일 수 있다 → 인증 뒤의 경로에서 만든 테넌트에게만 보여 준다
   res.json({ success: true, data: l });
 });
 
 // 아래는 인증 필요
 router.use(requireApiKey('admin'));
+
+/** GET /api/marketplace/:id — 자기가 만든 비공개 목록 */
+router.get('/:id', (req, res) => {
+  const l = getListing(parseInt(req.params.id), req.tenantId);
+  if (!l) return res.status(404).json({ success: false, message: '리스팅 없음' });
+  res.json({ success: true, data: l });
+});
 
 /**
  * POST /api/marketplace/publish

@@ -421,3 +421,31 @@ describe('문안 분석 (규칙 기반)', () => {
       .toEqual(['ko', 'en', 'ja', 'unknown']);
   });
 });
+
+describe('수정 요청의 참/거짓 값', () => {
+  // SQLite 는 true/false 를 받지 못한다. 수정 API 에 { isActive: false } 처럼 JSON 불리언을 보내면 500 이 났다.
+  test('JSON 불리언으로 켜고 끌 수 있다 (500 이 아니라 0/1 로 저장)', async () => {
+    const route = (await post('/api/gateway/routes', { name: 'bool-route', matchPath: '/api/bool-test', targetPath: '/api/bool-test' })).body.data;
+    const r1 = await patch(`/api/gateway/routes/${route.route_id}`, { isActive: false });
+    expect(r1.status).toBe(200);
+    expect(db.prepare('SELECT is_active FROM gateway_routes WHERE route_id=?').get(route.route_id).is_active).toBe(0);
+    const r2 = await patch(`/api/gateway/routes/${route.route_id}`, { isActive: true });
+    expect(r2.status).toBe(200);
+    expect(db.prepare('SELECT is_active FROM gateway_routes WHERE route_id=?').get(route.route_id).is_active).toBe(1);
+
+    const metric = (await post('/api/custom-metrics', { name: 'bool-metric', metricType: 'total_sent_today' })).body.data;
+    const m = await patch(`/api/custom-metrics/${metric.id}`, { isActive: false });
+    expect(m.status).toBe(200);
+    expect(db.prepare('SELECT is_active FROM custom_metrics WHERE id=?').get(metric.id).is_active).toBe(0);
+  });
+
+  test('직접 SQL 을 쓰는 코드에서도 불리언이 0/1 로 들어간다', () => {
+    db.exec('CREATE TABLE IF NOT EXISTS _bool_probe (a INTEGER, b INTEGER, c TEXT)');
+    db.prepare('INSERT INTO _bool_probe(a,b,c) VALUES(?,?,?)').run(true, false, 'x');
+    db.prepare('INSERT INTO _bool_probe(a,b,c) VALUES(@a,@b,@c)').run({ a: false, b: true, c: 'y' });
+    db.prepare('INSERT INTO _bool_probe(a,b,c) VALUES(?,?,?)').run([true, true, 'z']);
+    expect(db.prepare('SELECT a,b,c FROM _bool_probe ORDER BY c').all()).toEqual([{ a: 1, b: 0, c: 'x' }, { a: 0, b: 1, c: 'y' }, { a: 1, b: 1, c: 'z' }]);
+    expect(db.prepare('SELECT c FROM _bool_probe WHERE a=?').all(true).map(r => r.c)).toEqual(['x', 'z']);
+    db.exec('DROP TABLE _bool_probe');
+  });
+});
