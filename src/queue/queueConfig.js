@@ -37,19 +37,32 @@ function getRedisClient() {
 
 // ── Redis 사용 가능 여부 ────────────────────────
 let _redisAvailable = null;
-async function isRedisAvailable() {
-  if (_redisAvailable !== null) return _redisAvailable;
-  try {
-    const client = getRedisClient();
-    await client.connect();
-    await client.ping();
-    _redisAvailable = true;
-    logger.info('[Queue] Redis 사용 가능 - Bull Queue 모드 활성화');
-  } catch {
-    _redisAvailable = false;
-    logger.warn('[Queue] Redis 없음 - 인메모리 폴백 모드로 동작');
-  }
-  return _redisAvailable;
+let _probe = null;   // 진행 중인 판정
+
+/**
+ * Redis 를 쓸 수 있는지. 처음 한 번만 접속해 보고 결과를 기억한다.
+ * 판정이 끝나기 전에 여러 요청이 동시에 물으면 같은 판정을 함께 기다린다.
+ * (이전에는 각자 connect() 를 불렀고, 두 번째부터는 "already connecting" 오류가 나서 Redis 가 있는데도
+ *  "없음"으로 판정했다. 서버가 뜬 직후 요청이 겹치면 그 서버가 큐를 쓰지 않고 직접 발송하게 될 수 있었다)
+ */
+function isRedisAvailable() {
+  if (_redisAvailable !== null) return Promise.resolve(_redisAvailable);
+  if (_probe) return _probe;
+  _probe = (async () => {
+    try {
+      const client = getRedisClient();
+      await client.connect();
+      await client.ping();
+      _redisAvailable = true;
+      logger.info('[Queue] Redis 사용 가능 - Bull Queue 모드 활성화');
+    } catch {
+      _redisAvailable = false;
+      logger.warn('[Queue] Redis 없음 - 인메모리 폴백 모드로 동작');
+    }
+    _probe = null;
+    return _redisAvailable;
+  })();
+  return _probe;
 }
 
 // ── Bull Queue 팩토리 ───────────────────────────

@@ -61,7 +61,8 @@ maybe('큐 모드 (실제 Redis)', () => {
   });
 
   test('서버가 Redis 를 인식한다', async () => {
-    const health = await call('GET', '/health');
+    // 서버가 뜨기를 기다리며 보낸 요청들과 겹쳐도 판정이 올바라야 한다 (동시에 여러 번 묻는다)
+    const [health] = await Promise.all([call('GET', '/health'), call('GET', '/health'), call('GET', '/health')]);
     expect(health.body.redis).toMatchObject({ available: true });
   });
 

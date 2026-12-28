@@ -122,6 +122,7 @@ GitHub 공개 준비. 서버를 실제로 띄우고 테스트·정적 점검 도
 - `npm run bench` — 간이 부하 측정 도구
 
 ### Fixed
+- 서버가 뜬 직후 요청이 겹치면 Redis 가 있는데도 "없음"으로 판정해 큐를 쓰지 않던 문제
 - 일간 한도의 "오늘"이 UTC 날짜로 계산돼, 서버 시간대가 UTC 가 아니면 발송 이력의 날짜(현지 시간)와 어긋나던 문제
 - 수정 API 에 JSON 불리언(`{ "isActive": false }`)을 보내면 500 이 나던 문제. SQL 바인딩 직전에 true/false 를 1/0 으로 바꾼다 (`src/db/bindBooleans.js`)
 - 같은 `messageId` 로 배달 보고서를 다시 보내면 400 이 나던 문제
@@ -151,7 +152,7 @@ GitHub 공개 준비. 서버를 실제로 띄우고 테스트·정적 점검 도
 - 검증 도구: `npm run verify` (= `check` · `lint` · `check:sql` · `check:docs` · `test` · `smoke`)
   - `check:sql` — 코드의 모든 SQL 을 실제 스키마에 대해 준비해 본다 (조건부로 조립되는 쿼리의 없는 컬럼도 잡도록 보강)
   - `check:docs` — 문서·SDK·CLI·관리 화면의 경로와 환경 변수 이름을 실제 코드와 대조한다
-- 테스트 298 → 678 (전부 통과). 본문에 적은 ID 로 다른 테넌트를 가리키는 경우를 확인하는 `crossRef.test.js` 추가. 집계·한도·시간대를 확인하는 `metrics.test.js`, 청구 금액을 확인하는 `billing.test.js`, 부가 기능의 결과를 확인하는 `features.test.js` 추가. 실제 Redis 로 큐 모드를 확인하는 `queue.redis.test.js` 추가. Node 20·22 에서 확인. 서버를 실제 프로세스로 띄우는 `process.e2e.test.js` 추가 실제 스키마를 쓰는 테스트 환경(`tests/helpers/`),
+- 테스트 298 → 680 (전부 통과). 본문에 적은 ID 로 다른 테넌트를 가리키는 경우를 확인하는 `crossRef.test.js` 추가. 집계·한도·시간대를 확인하는 `metrics.test.js`, 청구 금액을 확인하는 `billing.test.js`, 부가 기능의 결과를 확인하는 `features.test.js` 추가. 실제 Redis 로 큐 모드를 확인하는 `queue.redis.test.js` 추가. Node 20·22 에서 확인. 서버를 실제 프로세스로 띄우는 `process.e2e.test.js` 추가 실제 스키마를 쓰는 테스트 환경(`tests/helpers/`),
   전송 계층만 대체하는 `delivery.test.js`, 로컬 SMTP 서버로 실제 전송하는 `smtp.e2e.test.js`,
   테넌트 조회 누출 전수 검사 `tenantLeak.test.js`, `security.test.js`, `ownership.test.js`, `ssrf.test.js`, `jobScheduler.test.js`
 - `GET /` 서버 정보, `GET /api/contacts/groups/:id/members`, `POST /api/contacts/groups/:id/broadcast`
