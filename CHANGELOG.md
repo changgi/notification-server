@@ -12,6 +12,9 @@
 GitHub 공개 준비. 서버를 실제로 띄우고 테스트·정적 점검 도구를 만들어 돌리면서 찾은 결함을 고쳤다.
 이전 버전에서 동작이 달라지는 항목은 **Changed** 와 `docs/KNOWN-ISSUES.md` 4절에 정리했다.
 
+### Docs
+- `docs/07-DEVELOPMENT-LOG.md`: 제작 과정 기록 추가 (기능 쌓기 → 정리 → 검증·보완의 경과, 결함 유형, 정정 기록)
+
 ### Fixed — 발송
 - **발송에 성공해도 예외가 나던 문제.** `smsService` 는 정의되지 않은 `getEventBus` 를, `emailService` 의 세 발송 경로
   (SMTP·SendGrid·SES)는 정의되지 않은 `params` 를 전송 직후에 참조했다. 실제로 나간 메시지가 `failed` 로 기록되고

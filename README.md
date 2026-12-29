@@ -100,6 +100,7 @@ curl -H "Authorization: Bearer $MASTER_API_KEY" http://localhost:3000/api/templa
 | [04-INSTALLATION.md](docs/04-INSTALLATION.md) | 설치, 환경 변수, 외부 서비스 연동 |
 | [05-USAGE.md](docs/05-USAGE.md) | API·SDK·CLI 사용법 |
 | [06-API-REFERENCE.md](docs/06-API-REFERENCE.md) | 엔드포인트 설명 |
+| [07-DEVELOPMENT-LOG.md](docs/07-DEVELOPMENT-LOG.md) | 제작 과정 기록 (대화로 만들고 검증해 온 경과) |
 | [KNOWN-ISSUES.md](docs/KNOWN-ISSUES.md) | **알려진 문제, 문서와 코드의 불일치** |
 | [PROJECT_OVERVIEW.html](PROJECT_OVERVIEW.html) | 전체 구성을 한 화면에 정리한 HTML (내려받아 브라우저로 열기) |
 
