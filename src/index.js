@@ -4,7 +4,7 @@ const http    = require('http');
 const express = require('express');
 require('./utils/asyncRoutes');   // async 핸들러의 오류를 오류 처리기로 (라우터를 불러오기 전에)
 const morgan  = require('morgan');
-const rateLimit = require('express-rate-limit');
+const { rateLimit } = require('express-rate-limit');
 const path    = require('path');
 const fs      = require('fs');
 
