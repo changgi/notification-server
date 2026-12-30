@@ -13,6 +13,7 @@ GitHub 공개 준비. 서버를 실제로 띄우고 테스트·정적 점검 도
 이전 버전에서 동작이 달라지는 항목은 **Changed** 와 `docs/KNOWN-ISSUES.md` 4절에 정리했다.
 
 ### Docs
+- `docs/KNOWN-ISSUES.md` 7절의 낡은 두 줄 정정: DB 연결 설명(연결을 합친 뒤에도 "모듈마다 따로 엽니다"로 남아 있었음), 일일 한도의 "하루" 기준(`/api/quota/plans` 는 UTC, 테넌트 일간 한도는 서버 현지 날짜)
 - `docs/07-DEVELOPMENT-LOG.md`: 제작 과정 기록 추가 (기능 쌓기 → 정리 → 검증·보완의 경과, 결함 유형, 정정 기록)
 
 ### Fixed — 발송
