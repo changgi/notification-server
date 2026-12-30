@@ -149,18 +149,18 @@ describe('Personalization', () => {
     const res = await request(app)
       .put('/api/personalization/test%40example.com')
       .set(auth())
-      .send({ variables: { name: '카일', grade: 'VIP' }, locale: 'ko' });
+      .send({ variables: { name: '홍길동', grade: 'VIP' }, locale: 'ko' });
     expect(res.status).toBe(200);
-    expect(res.body.data.variables.name).toBe('카일');
+    expect(res.body.data.variables.name).toBe('홍길동');
   });
 
   test('POST /api/personalization/render — 렌더링', async () => {
     const res = await request(app)
       .post('/api/personalization/render')
       .set(auth())
-      .send({ template: '안녕하세요 {{name}}님!', variables: { name: '카일' } });
+      .send({ template: '안녕하세요 {{name}}님!', variables: { name: '홍길동' } });
     expect(res.status).toBe(200);
-    expect(res.body.data.rendered).toBe('안녕하세요 카일님!');
+    expect(res.body.data.rendered).toBe('안녕하세요 홍길동님!');
   });
 
   test('POST /api/personalization/render — 조건 블록', async () => {

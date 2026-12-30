@@ -38,11 +38,11 @@ async function runExamples() {
     variables: ['name', 'course', 'date'],
   });
 
-  const vars = { name: '홍길동', course: '기록관리 기초', date: '2025-04-01' };
+  const vars = { name: '홍길동', course: '서비스 기초', date: '2025-04-01' };
 
   await client.sms.sendTemplate({ to: '01012345678', template: tpl.data.id, variables: vars });
   await client.email.sendTemplate({
-    to: 'user@archives.go.kr',
+    to: 'user@example.com',
     template: 'edu_confirm',
     variables: vars,
     provider: 'smtp',
@@ -70,7 +70,7 @@ async function runExamples() {
   await client.schedule.create({
     type: 'EMAIL',
     provider: 'smtp',
-    recipient: 'user@archives.go.kr',
+    recipient: 'user@example.com',
     template: 'edu_confirm',
     variables: vars,
     scheduledAt: tomorrow.toISOString(),
@@ -101,7 +101,7 @@ async function runExamples() {
   // ────────────────────────────────────────────
   await client.reports.send({
     type: 'daily',
-    recipients: ['admin@archives.go.kr'],
+    recipients: ['admin@example.com'],
   });
 
   // ────────────────────────────────────────────

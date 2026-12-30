@@ -253,7 +253,7 @@ describe('Sentiment Analysis', () => {
 
   test('POST /api/sentiment/detect-language → 한국어', async () => {
     const r = await request(app).post('/api/sentiment/detect-language').set(auth())
-      .send({ text: '안녕하세요 반갑습니다 국가기록원' });
+      .send({ text: '안녕하세요 반갑습니다 알림서비스' });
     expect(r.status).toBe(200);
     expect(r.body.data.language).toBe('ko');
     expect(r.body.data.confidence).toBeGreaterThan(0.5);

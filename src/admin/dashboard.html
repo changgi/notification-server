@@ -753,7 +753,7 @@ tr:hover td{background:rgba(255,255,255,.016)}
       <div class="form-group full"><label class="form-label">태그 (쉼표 구분)</label>
         <input id="ct-tags" class="form-input" placeholder="교육생, 2025, 서울청"/></div>
       <div class="form-group full"><label class="form-label">변수 (JSON)</label>
-        <textarea id="ct-vars" class="form-textarea font-mono" placeholder='{"dept":"기록관리과"}'></textarea></div>
+        <textarea id="ct-vars" class="form-textarea font-mono" placeholder='{"dept":"운영팀"}'></textarea></div>
     </div>
     <div class="modal-footer">
       <button class="btn btn-ghost" onclick="closeModal('modal-contact')">취소</button>
@@ -770,7 +770,7 @@ tr:hover td{background:rgba(255,255,255,.016)}
       <div class="form-group full"><label class="form-label">그룹 이름</label>
         <input id="grp-name" class="form-input" placeholder="2025 교육생"/></div>
       <div class="form-group full"><label class="form-label">설명</label>
-        <input id="grp-desc" class="form-input" placeholder="2025년도 기록관리 교육 대상자"/></div>
+        <input id="grp-desc" class="form-input" placeholder="2025년도 교육 대상자"/></div>
       <div class="form-group"><label class="form-label">색상</label>
         <input type="color" id="grp-color" value="#6c63ff" class="form-input" style="height:38px;padding:2px"/></div>
     </div>
@@ -810,7 +810,7 @@ tr:hover td{background:rgba(255,255,255,.016)}
     <div class="modal-title">🏢 테넌트 생성</div>
     <div class="form-grid">
       <div class="form-group full"><label class="form-label">조직 이름</label>
-        <input id="tn-name" class="form-input" placeholder="국가기록원 교육센터"/></div>
+        <input id="tn-name" class="form-input" placeholder="예시 교육센터"/></div>
       <div class="form-group full"><label class="form-label">설명</label>
         <input id="tn-desc" class="form-input" placeholder="교육 발송 전용"/></div>
       <div class="form-group"><label class="form-label">SMS 한도/일</label>
@@ -2402,7 +2402,7 @@ LIMIT 1 per day</pre>
           </div>
           <div>
             <div style="font-size:11px;color:var(--muted);margin-bottom:4px">변수 (JSON)</div>
-            <input id="omni-vars" class="form-input" placeholder='{"name":"카일"}'>
+            <input id="omni-vars" class="form-input" placeholder='{"name":"홍길동"}'>
           </div>
           <button class="btn btn-primary" onclick="sendOmnichannel()">📡 발송</button>
           <div id="omni-result" style="font-size:12px;padding:8px;background:var(--bg);border:1px solid var(--border);border-radius:6px;display:none"></div>
@@ -2533,7 +2533,7 @@ LIMIT 1 per day</pre>
         <div>
           <div style="font-size:11px;color:var(--muted);margin-bottom:6px">변수 (JSON)</div>
           <textarea id="pp-vars" class="form-input" style="height:100px;resize:vertical;font-family:monospace;font-size:12px"
-            placeholder='{"name":"카일","grade":"VIP"}'></textarea>
+            placeholder='{"name":"홍길동","grade":"VIP"}'></textarea>
         </div>
         <div style="grid-column:1/-1;display:flex;gap:8px;align-items:center">
           <button class="btn btn-primary btn-sm" onclick="testRender()">렌더링</button>
@@ -2581,7 +2581,7 @@ LIMIT 1 per day</pre>
           <div>
             <div style="font-size:11px;color:var(--muted);margin-bottom:4px">컨텍스트 (JSON)</div>
             <textarea id="fl-run-ctx" class="form-input" style="height:70px;font-family:monospace;font-size:12px"
-              placeholder='{"name":"카일","grade":"VIP"}'></textarea>
+              placeholder='{"name":"홍길동","grade":"VIP"}'></textarea>
           </div>
           <button class="btn btn-primary" onclick="startFlowRun()">▶ 실행</button>
           <div id="fl-run-result" style="font-size:12px;color:var(--muted)"></div>

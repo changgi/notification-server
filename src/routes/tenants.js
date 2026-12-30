@@ -27,7 +27,7 @@ router.get('/', (req, res) => {
  *
  * Body:
  * {
- *   "name": "국가기록원 교육센터",
+ *   "name": "예시 교육센터",
  *   "description": "교육 발송 전용 테넌트",
  *   "dailyLimitSms":   5000,
  *   "dailyLimitEmail": 20000,

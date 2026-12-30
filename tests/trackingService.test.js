@@ -60,11 +60,11 @@ describe('injectTracking', () => {
   });
 
   test('링크 래핑', () => {
-    const html = `<p><a href="https://archives.go.kr">기록원</a></p>`;
+    const html = `<p><a href="https://example.com">예시</a></p>`;
     const { html: tracked, clickTrackingIds } = injectTracking(html, 11, tenantId);
     expect(tracked).toContain('/track/click/');
     expect(clickTrackingIds.length).toBe(1);
-    expect(tracked).not.toContain('href="https://archives.go.kr"');
+    expect(tracked).not.toContain('href="https://example.com"');
   });
 
   test('mailto/tel 링크는 래핑 안 함', () => {
@@ -117,11 +117,11 @@ describe('recordOpen', () => {
 // ── recordClick ───────────────────────────────
 describe('recordClick', () => {
   let clickId;
-  const targetUrl = 'https://archives.go.kr/page';
+  const targetUrl = 'https://example.com/page';
 
   beforeAll(() => {
     const { clickTrackingIds } = injectTracking(
-      `<a href="${targetUrl}">기록원</a>`, 30, 'default'
+      `<a href="${targetUrl}">예시</a>`, 30, 'default'
     );
     clickId = clickTrackingIds[0];
   });

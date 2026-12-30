@@ -44,7 +44,7 @@ router.get('/', (req, res) => {
  *   "subject": "{{name}}님, 4월 교육 일정 안내",
  *   "content": "안녕하세요 {{name}}님, ...",
  *   "html": "<p>HTML 내용...</p>",
- *   "variables": { "course": "기록관리 기초" },
+ *   "variables": { "course": "서비스 기초" },
  *   "scheduledAt": "2025-04-01T09:00:00"
  * }
  */
@@ -92,7 +92,7 @@ router.delete('/:id', (req, res) => {
  * Body:
  * {
  *   "recipients": [
- *     { "recipient": "user@archives.go.kr", "variables": { "name": "홍길동" } },
+ *     { "recipient": "user@example.com", "variables": { "name": "홍길동" } },
  *     { "recipient": "01012345678" }
  *   ]
  * }

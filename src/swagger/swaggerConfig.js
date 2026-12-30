@@ -21,12 +21,12 @@ const definition = {
 - **Email**: SMTP · SendGrid · AWS SES (첨부파일 지원)
 - **KakaoTalk**: 알림톡 · 친구톡 (카카오 비즈메시지)
     `,
-    contact: { name: '기록관리교육센터', email: 'admin@archives.go.kr' },
+    contact: { name: '알림서비스', email: 'admin@example.com' },
     license: { name: 'MIT' },
   },
   servers: [
     { url: 'http://localhost:3000', description: '개발 서버' },
-    { url: 'https://notify.archives.go.kr', description: '운영 서버' },
+    { url: 'https://notify.example.com', description: '운영 서버' },
   ],
   components: {
     securitySchemes: {
@@ -108,7 +108,7 @@ const definition = {
         type: 'object',
         required: ['to', 'subject'],
         properties: {
-          to:       { oneOf: [{ type: 'string', format: 'email' }, { type: 'array', items: { type: 'string', format: 'email' } }], example: 'user@archives.go.kr' },
+          to:       { oneOf: [{ type: 'string', format: 'email' }, { type: 'array', items: { type: 'string', format: 'email' } }], example: 'user@example.com' },
           subject:  { type: 'string', example: '교육 안내 메일' },
           html:     { type: 'string', example: '<h1>안녕하세요</h1>' },
           text:     { type: 'string', example: '안녕하세요' },

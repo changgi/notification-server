@@ -99,7 +99,7 @@ async function main() {
     name        : '4월 교육 공지 제목 A/B',
     winnerMetric: 'open',
     variants    : [
-      { name: 'A', subject: '[긴급] 4월 기록관리 교육 안내', content: '안녕하세요. 4월 교육을 안내드립니다.', splitPct: 50 },
+      { name: 'A', subject: '[긴급] 4월 교육 안내', content: '안녕하세요. 4월 교육을 안내드립니다.', splitPct: 50 },
       { name: 'B', subject: '4월 교육 일정 공지',           content: '4월 교육 일정을 공지합니다.',         splitPct: 50 },
     ],
   });

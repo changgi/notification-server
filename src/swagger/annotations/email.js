@@ -15,7 +15,7 @@
  *         application/json:
  *           schema: { $ref: '#/components/schemas/EmailSendRequest' }
  *           example:
- *             to: "user@archives.go.kr"
+ *             to: "user@example.com"
  *             subject: "교육 안내"
  *             html: "<h1>안녕하세요</h1><p>교육 일정을 안내드립니다.</p>"
  *             provider: "smtp"
@@ -95,7 +95,7 @@
  *           example:
  *             to: "01012345678"
  *             templateCode: "EDU_WELCOME_01"
- *             variables: { name: "홍길동", date: "2025-04-01", course: "기록관리 기초" }
+ *             variables: { name: "홍길동", date: "2025-04-01", course: "서비스 기초" }
  *             fallbackSms: true
  *     responses:
  *       200: { description: 알림톡 발송 성공 }

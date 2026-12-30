@@ -63,7 +63,7 @@ describe('tenantService - 기본 CRUD', () => {
 
   test('테넌트 생성', () => {
     const t = createTenant({
-      name:             '교육센터 테스트',
+      name:             '테넌트 테스트',
       description:      '단위테스트용',
       dailyLimitSms:    500,
       dailyLimitEmail:  2000,
@@ -72,7 +72,7 @@ describe('tenantService - 기본 CRUD', () => {
       allowedChannels:  ['SMS', 'EMAIL'],
     });
     expect(t.id).toMatch(/^t_/);
-    expect(t.name).toBe('교육센터 테스트');
+    expect(t.name).toBe('테넌트 테스트');
     expect(t.daily_limit_sms).toBe(500);
     expect(t.allowedProviders).toContain('sens');
     testTenantId = t.id;
@@ -81,7 +81,7 @@ describe('tenantService - 기본 CRUD', () => {
   test('테넌트 조회', () => {
     const t = getTenant(testTenantId);
     expect(t).not.toBeNull();
-    expect(t.name).toBe('교육센터 테스트');
+    expect(t.name).toBe('테넌트 테스트');
   });
 
   test('존재하지 않는 테넌트 → null', () => {
@@ -95,8 +95,8 @@ describe('tenantService - 기본 CRUD', () => {
   });
 
   test('테넌트 수정', () => {
-    const updated = updateTenant(testTenantId, { name: '수정된 교육센터', daily_limit_sms: 1000 });
-    expect(updated.name).toBe('수정된 교육센터');
+    const updated = updateTenant(testTenantId, { name: '수정된 테넌트', daily_limit_sms: 1000 });
+    expect(updated.name).toBe('수정된 테넌트');
     expect(updated.daily_limit_sms).toBe(1000);
   });
 

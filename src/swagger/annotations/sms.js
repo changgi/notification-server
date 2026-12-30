@@ -26,7 +26,7 @@
  *               value: { to: "01012345678", content: "안녕하세요! 교육 신청이 완료되었습니다." }
  *             LMS:
  *               summary: 장문 LMS
- *               value: { to: "01012345678", type: "LMS", subject: "교육 안내", content: "홍길동님, 2025년 4월 1일 기록관리 교육에 신청해 주셔서 감사합니다..." }
+ *               value: { to: "01012345678", type: "LMS", subject: "교육 안내", content: "홍길동님, 2025년 4월 1일 교육에 신청해 주셔서 감사합니다..." }
  *     responses:
  *       200:
  *         description: 발송 성공
