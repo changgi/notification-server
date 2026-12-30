@@ -345,7 +345,7 @@ DLR_WEBHOOK_TOKEN=                   # 배달 결과 콜백(/api/delivery/dlr/:p
 
 ### 7.1 자동 초기화
 
-서버 시작 시 `index.js`에서 `init*Tables()` 함수들이 실행되어 **136개 테이블**을 생성합니다.
+서버 시작 시 `index.js`에서 `init*Tables()` 함수들이 실행되어 **137개 테이블**을 생성합니다(FTS5 가상 테이블 2개와 SQLite 그림자 테이블 10개·`sqlite_sequence` 는 별도).
 
 ### 7.2 초기 데이터 생성 (시드)
 

@@ -832,7 +832,7 @@ $ notif-admin status
 ║   Notification Server v33 - Status               ║
 ╠══════════════════════════════════════════════════╣
 ║ Server:      ✅ Running (45231s uptime)          ║
-║ Database:    ✅ Connected (136 tables)           ║
+║ Database:    ✅ Connected (137 tables)           ║
 ║ Redis:       ✅ Connected                        ║
 ║ Bull Queue:  ✅ Active (0 stuck)                 ║
 ╠══════════════════════════════════════════════════╣

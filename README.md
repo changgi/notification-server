@@ -64,17 +64,19 @@ curl -H "Authorization: Bearer $MASTER_API_KEY" http://localhost:3000/api/templa
 
 무엇이 검증되지 않았는지는 [docs/KNOWN-ISSUES.md](docs/KNOWN-ISSUES.md) 에 적어 두었습니다.
 
-## 📊 규모 (실측, 2026-12-27)
+## 📊 규모 (실측, 2026-12-30)
 
 | 항목 | 수량 |
 |------|------|
-| JS 소스 파일 (src·sdk·cli) | 185개 · 31,162줄 |
-| API 엔드포인트 (라우트 핸들러) | 560개 |
+| JS 소스 파일 (src·sdk·cli) | 190개 · 31,867줄 |
+| API 엔드포인트 (라우트 핸들러) | 561개 |
 | 연결된 경로 그룹 | 79개 |
-| DB 테이블 (기동 시 생성) | 136개 |
+| DB 테이블 | 137개 (FTS5 가상 테이블 2개 별도) |
 | 관리자 대시보드 | 단일 HTML, 80개 화면 |
 | 테스트 | 30개 파일 · 685 케이스 |
 | SDK | v1 · v2 · v3 (Node.js) |
+
+> 수치 기준 (2026-12-30, `main` `ab03cde` 실측): JS 파일 190개는 `src`·`sdk`·`cli` 의 `*.js` 를 `wc -l` 한 합(31,867줄). API 엔드포인트 561개는 서버 기동 시 Express 라우트 스택에 등록되는 라우트 핸들러 수(`npm run check:docs` 출력의 "서버 라우트 561개 기준"). DB 테이블 137개는 `CREATE TABLE IF NOT EXISTS` 정의 이름 수(내부 `_tenant_migration` 포함)이고, FTS5 가상 테이블 2개(`search_messages`·`search_templates`)와 SQLite 가 함께 만드는 그림자 테이블 10개·`sqlite_sequence` 를 더하면 기동 직후 `sqlite_master` 의 테이블은 150개다.
 
 ## 🧩 주요 기능
 
