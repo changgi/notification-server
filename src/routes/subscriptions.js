@@ -9,11 +9,15 @@ const {
   listEvents, importSubscriptionsCsv,
 } = require('../subscription/subscriptionService');
 const { requireApiKey } = require('../auth/apiKeyAuth');
+const { escapeHtml } = require('../utils/escapeHtml');
 
 // 공개 수신거부 엔드포인트는 인증 불필요
 router.get('/unsubscribe/:token', (req, res) => {
   const sub = unsubscribe({ token: req.params.token });
   if (!sub) return res.status(404).send('<h2>구독 정보를 찾을 수 없습니다.</h2>');
+  // 주소·채널은 구독 등록 API·공개 폼으로 들어온 값이다. HTML 로 그대로 보내면 태그가 실행된다.
+  const addr = escapeHtml(sub.address);
+  const chan = escapeHtml(sub.channel);
   res.send(`
     <!DOCTYPE html><html lang="ko"><head><meta charset="UTF-8">
     <title>수신거부 완료</title>
@@ -23,8 +27,8 @@ router.get('/unsubscribe/:token', (req, res) => {
     <body><div class="box">
       <div style="font-size:48px;margin-bottom:16px">✅</div>
       <h2>수신거부 완료</h2>
-      <p><span class="ch">${sub.address}</span>의</p>
-      <p>${sub.channel} 수신거부가 처리되었습니다.</p>
+      <p><span class="ch">${addr}</span>의</p>
+      <p>${chan} 수신거부가 처리되었습니다.</p>
       <p style="font-size:12px;color:#aaa;margin-top:20px">${new Date().toLocaleString('ko-KR')}</p>
     </div></body></html>
   `);

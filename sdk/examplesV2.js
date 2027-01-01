@@ -23,7 +23,8 @@ async function main() {
     retryCount : 3,
     timeoutMs  : 5000,
   });
-  console.log('웹훅 생성:', wh.data.id, '/ secret:', wh.data.secret);
+  // 발급된 비밀값은 로그에 남기지 않는다 — 이 응답에서 한 번만 확인하고 안전한 곳에 보관한다
+  console.log('웹훅 생성:', wh.data.id, '/ 발급된 비밀값은 응답에서 한 번만 보입니다');
 
   // 테스트 전송
   try {

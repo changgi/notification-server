@@ -4,6 +4,7 @@
 
 const Database = require('../db/connection');
 const path     = require('path');
+const crypto   = require('crypto');
 const logger   = require('../utils/logger');
 
 const DB_PATH = require('../db/dbPath');
@@ -62,7 +63,8 @@ function createReport({ tenantId = 'default', messageId, logId, channel, recipie
   if (!channel || !recipient) { const err = new Error('channel, recipient 필수'); err.status = 400; throw err; }
   const db = getDb();
   const now = new Date().toISOString();
-  const mid = messageId || `msg_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+  // 메시지 ID 는 배달 상태 변경(공개 DLR)의 열쇠이기도 하다 — 추측할 수 없는 난수로 만든다
+  const mid = messageId || `msg_${Date.now()}_${crypto.randomBytes(6).toString('hex')}`;
 
   // 같은 메시지 ID 의 보고서가 이미 있으면 그것을 갱신한다 — 단, 자기 테넌트의 것일 때만.
   // (이전에는 테넌트를 보지 않고 갱신해, 메시지 ID 만 알면 다른 테넌트의 보고서 상태를 되돌리고 내용을 받아 볼 수 있었다.
