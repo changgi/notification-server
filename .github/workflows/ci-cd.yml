@@ -52,6 +52,9 @@ jobs:
       - name: 전체 테스트
         run: npm test
 
+      - name: 게이트 자기시험 (결함 주입 — 실제로 멈추는가)
+        run: python3 scripts/gate_selftest.py
+
       - name: 스모크 테스트 (서버 기동 + 전체 API 그룹 응답 확인)
         run: npm run smoke
 
