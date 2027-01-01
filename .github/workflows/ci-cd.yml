@@ -154,7 +154,7 @@ jobs:
       url: ${{ vars.STAGING_URL }}
     steps:
       - name: Deploy to staging server
-        uses: appleboy/ssh-action@v1.0.3
+        uses: appleboy/ssh-action@v1.2.5
         with:
           host:     ${{ secrets.STAGING_HOST }}
           username: ${{ secrets.STAGING_USER }}
@@ -179,7 +179,7 @@ jobs:
       url: ${{ vars.PRODUCTION_URL }}
     steps:
       - name: Deploy to production server
-        uses: appleboy/ssh-action@v1.0.3
+        uses: appleboy/ssh-action@v1.2.5
         with:
           host:     ${{ secrets.PROD_HOST }}
           username: ${{ secrets.PROD_USER }}
