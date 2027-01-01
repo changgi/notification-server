@@ -1,0 +1,92 @@
+{
+  "version": 1,
+  "_note": "게이트 결함 주입 자기시험 스펙 — notification-server. '결함이 있을 때 빨강 / 없을 때 초록'을 한 쌍으로 둔다. 실행: python3 scripts/gate_selftest.py (scripts/ 기준 ../ 가 저장소 뿌리). 게이트는 보안 회귀 시험 묶음(security.test.js · ssrf.test.js · tenantLeak.test.js — 102개, jest).",
+  "root": "..",
+  "timeout": 300,
+  "cases": [
+    {
+      "id": "clean-tests",
+      "why": "망가뜨리지 않은 상태에서 보안 회귀 시험 묶음 102개(인증·테넌트 경계·SSRF·유출)가 초록인가",
+      "mutations": [],
+      "gate": "node node_modules/jest/bin/jest.js --runInBand --forceExit tests/security.test.js tests/ssrf.test.js tests/tenantLeak.test.js",
+      "expect": {
+        "exit": "zero"
+      }
+    },
+    {
+      "id": "auth-missing-key-allowed",
+      "why": "API Key 가 없을 때 401 을 돌려주는 대신 다음 단계로 넘기면(인증 없이 열리는 회귀) 시험이 멈추는가",
+      "mutations": [
+        {
+          "file": "src/auth/apiKeyAuth.js",
+          "find": "    if (!rawKey) {\n      return res.status(401).json({\n        success: false,\n        message: 'API Key가 필요합니다. Authorization: Bearer <key> 헤더를 포함해주세요.',\n      });\n    }",
+          "replace": "    if (!rawKey) {\n      return next();\n    }"
+        }
+      ],
+      "gate": "node node_modules/jest/bin/jest.js --runInBand --forceExit tests/security.test.js tests/ssrf.test.js tests/tenantLeak.test.js",
+      "expect": {
+        "exit": "nonzero"
+      }
+    },
+    {
+      "id": "scope-check-removed",
+      "why": "API Key 스코프(scope) 부족 403 검사를 빼면(권한 없는 엔드포인트 접근 회귀) 시험이 멈추는가",
+      "mutations": [
+        {
+          "file": "src/auth/apiKeyAuth.js",
+          "find": "    if (scopeRequired && !keyRecord.scopes.includes('all') && !keyRecord.scopes.includes(scopeRequired)) {",
+          "replace": "    if (false) {"
+        }
+      ],
+      "gate": "node node_modules/jest/bin/jest.js --runInBand --forceExit tests/security.test.js tests/ssrf.test.js tests/tenantLeak.test.js",
+      "expect": {
+        "exit": "nonzero"
+      }
+    },
+    {
+      "id": "tenant-header-ignored",
+      "why": "테넌트 전용 키가 X-Tenant-ID 로 다른 테넌트를 고르지 못하게 막는 검사를 빼면(테넌트 경계 붕괴) 시험이 멈추는가",
+      "mutations": [
+        {
+          "file": "src/auth/apiKeyAuth.js",
+          "find": "      if (asked && asked !== boundTenant) {",
+          "replace": "      if (false) {"
+        }
+      ],
+      "gate": "node node_modules/jest/bin/jest.js --runInBand --forceExit tests/security.test.js tests/ssrf.test.js tests/tenantLeak.test.js",
+      "expect": {
+        "exit": "nonzero"
+      }
+    },
+    {
+      "id": "ssrf-private-check-disabled",
+      "why": "safeFetch 의 사설·루프백 IPv4 차단(isPrivateAddress)을 항상 거짓으로 만들면(내부망·클라우드 메타데이터로 서버를 끌고 가는 SSRF 회귀 · CWE-918) 시험이 멈추는가",
+      "mutations": [
+        {
+          "file": "src/utils/safeFetch.js",
+          "find": "    return V4_BLOCKED.some(([base, mask]) => ((n & mask) >>> 0) === base);",
+          "replace": "    return false;"
+        }
+      ],
+      "gate": "node node_modules/jest/bin/jest.js --runInBand --forceExit tests/security.test.js tests/ssrf.test.js tests/tenantLeak.test.js",
+      "expect": {
+        "exit": "nonzero"
+      }
+    },
+    {
+      "id": "plugin-path-traversal-allowed",
+      "why": "플러그인 등록의 plugins/ 디렉터리·.js 검사를 빼면(임의 파일 require · 경로 탈출 회귀) 시험이 멈추는가",
+      "mutations": [
+        {
+          "file": "src/plugin/pluginManager.js",
+          "find": "  if (!full.startsWith(PLUGIN_DIR + path.sep) || path.extname(full) !== '.js') {",
+          "replace": "  if (false) {"
+        }
+      ],
+      "gate": "node node_modules/jest/bin/jest.js --runInBand --forceExit tests/security.test.js tests/ssrf.test.js tests/tenantLeak.test.js",
+      "expect": {
+        "exit": "nonzero"
+      }
+    }
+  ]
+}
