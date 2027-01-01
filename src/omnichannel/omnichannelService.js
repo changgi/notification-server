@@ -5,6 +5,7 @@
 
 const Database = require('../db/connection');
 const path     = require('path');
+const crypto   = require('crypto');
 const logger   = require('../utils/logger');
 
 const DB_PATH = require('../db/dbPath');
@@ -70,7 +71,7 @@ async function send({
   if (!recipient) throw new Error('recipient 필수');
   if (!channels.length) throw new Error('channels 필수');
 
-  const reqId   = `omni_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+  const reqId   = `omni_${Date.now()}_${crypto.randomBytes(6).toString('hex')}`;
   const results = [];
 
   // 템플릿 로드

@@ -6,6 +6,7 @@ const Database = require('../db/connection');
 const path     = require('path');
 const crypto   = require('crypto');
 const logger   = require('../utils/logger');
+const { escapeHtml } = require('../utils/escapeHtml');
 
 const DB_PATH = require('../db/dbPath');
 const getDb   = () => new Database(DB_PATH);
@@ -122,38 +123,45 @@ function renderFormHtml(formId, { baseUrl = '' } = {}) {
 
   const s   = form.settings || {};
   const st  = form.styles || {};
-  const primary = st.primaryColor || '#6c63ff';
+  // 색상 값은 style 안에 들어간다 — CSS 를 빠져나갈 수 있는 문자는 지운다
+  const primary = String(st.primaryColor || '').replace(/[^#(),.%\w\s-]/g, '') || '#6c63ff';
+  const e = escapeHtml;
 
   const fieldsHtml = form.fields.map(field => {
     if (field.type === 'divider') return '<hr style="border:none;border-top:1px solid #e5e7eb;margin:12px 0">';
-    if (field.type === 'heading') return `<h3 style="margin:12px 0 4px;font-size:16px">${field.label}</h3>`;
-    if (field.type === 'hidden') return `<input type="hidden" name="${field.id}" value="${field.defaultValue || ''}">`;
+    if (field.type === 'heading') return `<h3 style="margin:12px 0 4px;font-size:16px">${e(field.label)}</h3>`;
+    if (field.type === 'hidden') return `<input type="hidden" name="${e(field.id)}" value="${e(field.defaultValue || '')}">`;
 
     const req    = field.required ? 'required' : '';
     const reqMark = field.required ? '<span style="color:#ef4444">*</span>' : '';
-    const label  = `<label style="display:block;font-size:13px;font-weight:500;margin-bottom:4px">${field.label} ${reqMark}</label>`;
+    const label  = `<label style="display:block;font-size:13px;font-weight:500;margin-bottom:4px">${e(field.label)} ${reqMark}</label>`;
     const inputStyle = 'width:100%;padding:8px 12px;border:1px solid #d1d5db;border-radius:6px;font-size:14px;box-sizing:border-box';
 
     let input = '';
     if (['text','email','phone','date','number'].includes(field.type)) {
-      input = `<input type="${field.type}" name="${field.id}" placeholder="${field.placeholder || ''}" ${req} style="${inputStyle}">`;
+      input = `<input type="${e(field.type)}" name="${e(field.id)}" placeholder="${e(field.placeholder || '')}" ${req} style="${inputStyle}">`;
     } else if (field.type === 'textarea') {
-      input = `<textarea name="${field.id}" placeholder="${field.placeholder || ''}" rows="3" ${req} style="${inputStyle}"></textarea>`;
+      input = `<textarea name="${e(field.id)}" placeholder="${e(field.placeholder || '')}" rows="3" ${req} style="${inputStyle}"></textarea>`;
     } else if (field.type === 'select') {
-      const opts = (field.options || []).map(o => `<option value="${o.value || o}">${o.label || o}</option>`).join('');
-      input = `<select name="${field.id}" ${req} style="${inputStyle}"><option value="">선택...</option>${opts}</select>`;
+      const opts = (field.options || []).map(o => `<option value="${e(o.value || o)}">${e(o.label || o)}</option>`).join('');
+      input = `<select name="${e(field.id)}" ${req} style="${inputStyle}"><option value="">선택...</option>${opts}</select>`;
     } else if (field.type === 'radio') {
-      input = (field.options || []).map(o => `<label style="display:flex;align-items:center;gap:6px;font-size:13px;margin-bottom:4px"><input type="radio" name="${field.id}" value="${o.value||o}" ${req}> ${o.label||o}</label>`).join('');
+      input = (field.options || []).map(o => `<label style="display:flex;align-items:center;gap:6px;font-size:13px;margin-bottom:4px"><input type="radio" name="${e(field.id)}" value="${e(o.value||o)}" ${req}> ${e(o.label||o)}</label>`).join('');
     } else if (field.type === 'checkbox') {
-      input = `<label style="display:flex;align-items:center;gap:8px;font-size:13px"><input type="checkbox" name="${field.id}" value="1"> ${field.label}</label>`;
+      input = `<label style="display:flex;align-items:center;gap:8px;font-size:13px"><input type="checkbox" name="${e(field.id)}" value="1"> ${e(field.label)}</label>`;
     }
 
-    return `<div style="margin-bottom:14px">${field.type !== 'checkbox' ? label : ''}${input}${field.helpText ? `<div style="font-size:11px;color:#6b7280;margin-top:3px">${field.helpText}</div>` : ''}</div>`;
+    return `<div style="margin-bottom:14px">${field.type !== 'checkbox' ? label : ''}${input}${field.helpText ? `<div style="font-size:11px;color:#6b7280;margin-top:3px">${e(field.helpText)}</div>` : ''}</div>`;
   }).join('');
+
+  // 스크립트에 넣는 값은 문자열 리터럴로 직렬화한다 — 호스트 헤더·설정값에 따옴표가 있어도 빠져나가지 않는다
+  const submitUrl = JSON.stringify(`${String(baseUrl || '').replace(/\/+$/, '')}/api/forms/${encodeURIComponent(formId)}/submit`);
+  // 외부로 보내는 리디렉션만 허용한다 (javascript: 같은 스킴 차단)
+  const redirect = typeof s.redirect === 'string' && /^https?:\/\//i.test(s.redirect) ? s.redirect : null;
 
   return `<!DOCTYPE html>
 <html lang="ko"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>${form.name}</title>
+<title>${e(form.name)}</title>
 <style>*{box-sizing:border-box}body{font-family:-apple-system,sans-serif;background:#f9fafb;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:20px}
 .form-card{background:#fff;border-radius:12px;box-shadow:0 4px 24px rgba(0,0,0,.08);padding:32px;max-width:480px;width:100%}
 .btn-submit{background:${primary};color:#fff;border:none;padding:11px 24px;border-radius:8px;font-size:15px;font-weight:600;width:100%;cursor:pointer}
@@ -161,30 +169,30 @@ function renderFormHtml(formId, { baseUrl = '' } = {}) {
 </style></head><body>
 <div class="form-card">
   <div id="form-content">
-    <h2 style="margin:0 0 6px;font-size:20px">${form.name}</h2>
-    ${form.description ? `<p style="color:#6b7280;font-size:13px;margin:0 0 20px">${form.description}</p>` : '<div style="margin-bottom:20px"></div>'}
+    <h2 style="margin:0 0 6px;font-size:20px">${e(form.name)}</h2>
+    ${form.description ? `<p style="color:#6b7280;font-size:13px;margin:0 0 20px">${e(form.description)}</p>` : '<div style="margin-bottom:20px"></div>'}
     <form id="the-form">
       ${fieldsHtml}
-      <button type="submit" class="btn-submit">${s.submitLabel || '제출'}</button>
+      <button type="submit" class="btn-submit">${e(s.submitLabel || '제출')}</button>
     </form>
   </div>
   <div class="success-msg" id="success-msg">
     <div style="font-size:40px">✅</div>
-    <h3>${s.successMsg || '제출되었습니다. 감사합니다!'}</h3>
+    <h3>${e(s.successMsg || '제출되었습니다. 감사합니다!')}</h3>
   </div>
 </div>
 <script>
 document.getElementById('the-form').addEventListener('submit', async e => {
   e.preventDefault();
   const data = Object.fromEntries(new FormData(e.target));
-  const res  = await fetch('${baseUrl}/api/forms/${formId}/submit', {
+  const res  = await fetch(${submitUrl}, {
     method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(data)
   });
   const json = await res.json();
   if(json.success) {
     document.getElementById('form-content').style.display='none';
     document.getElementById('success-msg').style.display='block';
-    ${s.redirect ? `setTimeout(()=>window.location='${s.redirect}',2000);` : ''}
+    ${redirect ? `setTimeout(()=>window.location=${JSON.stringify(redirect)},2000);` : ''}
   } else {
     alert(json.message || '오류가 발생했습니다');
   }

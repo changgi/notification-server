@@ -6,6 +6,15 @@ const crypto = require('crypto');
 const { webhookRepo, logRepo } = require('../db/repository');
 const logger = require('../utils/logger');
 
+// 웹훅 본문 원문. 앞단의 express.json() 이 이미 본문을 객체로 바꿔 놓았으면 verify 콜백이
+// 남긴 req.rawBody 를 쓴다 (서명 검증과 JSON 파싱 모두 손대지 않은 원문으로 해야 한다).
+function rawBodyOf(req) {
+  if (req.rawBody) return Buffer.isBuffer(req.rawBody) ? req.rawBody.toString('utf8') : String(req.rawBody);
+  if (Buffer.isBuffer(req.body)) return req.body.toString('utf8');
+  if (typeof req.body === 'string') return req.body;
+  return JSON.stringify(req.body === undefined ? {} : req.body);
+}
+
 // ─────────────────────────────────────────────
 // 네이버 SENS Webhook
 // POST /api/webhooks/sens
@@ -15,7 +24,7 @@ const logger = require('../utils/logger');
 router.post('/sens', express.raw({ type: '*/*' }), (req, res) => {
   let payload;
   try {
-    payload = JSON.parse(req.body.toString());
+    payload = JSON.parse(rawBodyOf(req));
   } catch {
     return res.status(400).json({ message: 'Invalid JSON' });
   }
@@ -65,17 +74,24 @@ router.post('/sens', express.raw({ type: '*/*' }), (req, res) => {
 // SendGrid > Settings > Mail Settings > Event Webhook
 // ─────────────────────────────────────────────
 router.post('/sendgrid', express.raw({ type: 'application/json' }), (req, res) => {
+  // SendGrid 는 이벤트 배열을 application/json 으로 보낸다. 앞단 json 파서를 거쳤으면
+  // 원문은 req.rawBody 에 있다 — 서명도 파싱도 이 원문으로 한다.
+  const raw = rawBodyOf(req);
+
   // SendGrid 서명 검증 (선택사항 - SENDGRID_WEBHOOK_KEY 설정 시 활성화)
   if (process.env.SENDGRID_WEBHOOK_KEY) {
     const signature = req.headers['x-twilio-email-event-webhook-signature'];
     const timestamp = req.headers['x-twilio-email-event-webhook-timestamp'];
-    const payload = timestamp + req.body.toString();
+    const payload = timestamp + raw;
     const hmac = crypto
       .createHmac('sha256', process.env.SENDGRID_WEBHOOK_KEY)
       .update(payload)
       .digest('base64');
 
-    if (hmac !== signature) {
+    // 서명 비교는 상수 시간으로 한다 (앞자리부터 비교하며 시간이 새는 것을 막는다)
+    const given = Buffer.from(String(signature || ''));
+    const expected = Buffer.from(hmac);
+    if (given.length !== expected.length || !crypto.timingSafeEqual(given, expected)) {
       logger.warn('SendGrid Webhook 서명 불일치');
       return res.status(403).json({ message: 'Invalid signature' });
     }
@@ -83,7 +99,7 @@ router.post('/sendgrid', express.raw({ type: 'application/json' }), (req, res) =
 
   let events;
   try {
-    events = JSON.parse(req.body.toString());
+    events = JSON.parse(raw);
   } catch {
     return res.status(400).json({ message: 'Invalid JSON' });
   }

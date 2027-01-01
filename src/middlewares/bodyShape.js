@@ -10,7 +10,10 @@ module.exports = function bodyShape(req, res, next) {
   if (body === undefined || body === null) return next();
   if (!['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)) return next();
   if (typeof body !== 'object' || Array.isArray(body)) {
-    // express.json() 은 객체·배열만 통과시킨다. 배열 본문을 받는 경로는 없다.
+    // SendGrid 이벤트 웹훅은 이벤트 배열(JSON array)을 보낸다 — 이 경로만 배열 본문을 통과시킨다.
+    // (서명은 손대지 않은 원문(req.rawBody)으로 검증한다)
+    if (Array.isArray(body) && /^\/api\/webhooks\/sendgrid\/?$/.test(req.path)) return next();
+    // express.json() 은 객체·배열만 통과시킨다. 배열 본문을 받는 경로는 그 하나뿐이다.
     return Array.isArray(body) ? res.status(400).json({ success: false, message: '요청 본문은 JSON 객체여야 합니다' }) : next();
   }
   for (const key of ARRAYS) {

@@ -9,9 +9,19 @@ const {
 } = require('../formbuilder/formBuilderService');
 const { requireApiKey } = require('../auth/apiKeyAuth');
 
+// Host 헤더는 요청자가 정한다 — 렌더 HTML 의 스크립트에 그대로 들어가므로 공개 주소를 먼저 정한다.
+// PUBLIC_BASE_URL 이 있으면 그것을 쓰고, 없으면 일반적인 호스트 형식일 때만 받는다.
+function publicBaseUrl(req) {
+  const configured = String(process.env.PUBLIC_BASE_URL || '').trim();
+  if (configured) return configured.replace(/\/+$/, '');
+  const host = String(req.get('host') || '');
+  if (!/^[A-Za-z0-9.-]+(:\d{1,5})?$/.test(host)) return '';
+  return `${req.protocol}://${host}`;
+}
+
 // 공개 렌더링/제출 (인증 불필요)
 router.get('/:formId/render', (req, res) => {
-  const html = renderFormHtml(req.params.formId, { baseUrl: `${req.protocol}://${req.get('host')}` });
+  const html = renderFormHtml(req.params.formId, { baseUrl: publicBaseUrl(req) });
   if (!html) return res.status(404).send('폼을 찾을 수 없습니다');
   res.setHeader('Content-Type', 'text/html;charset=utf-8');
   res.send(html);

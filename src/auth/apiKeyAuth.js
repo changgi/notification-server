@@ -64,13 +64,20 @@ function resolveMasterKey() {
 }
 const MASTER_KEY = resolveMasterKey();
 
+// 비밀 키 비교는 길이·앞자리에 따라 걸리는 시간이 달라지지 않게 상수 시간으로 한다
+function safeEqual(a, b) {
+  const ba = Buffer.from(String(a == null ? '' : a));
+  const bb = Buffer.from(String(b == null ? '' : b));
+  return ba.length === bb.length && crypto.timingSafeEqual(ba, bb);
+}
+
 /**
  * 키 문자열을 검증한다 (HTTP 가 아닌 곳 — 예: WebSocket — 에서 쓴다).
  * @returns {{ isOperator: boolean, tenantId: string, scopes: string[] } | null}
  */
 function authenticateKey(rawKey) {
   if (!rawKey) return null;
-  if (rawKey === MASTER_KEY) return { isOperator: true, tenantId: 'default', scopes: ['all'] };
+  if (safeEqual(rawKey, MASTER_KEY)) return { isOperator: true, tenantId: 'default', scopes: ['all'] };
   const record = findKeyByHash(crypto.createHash('sha256').update(rawKey).digest('hex'));
   if (!record) return null;
   const tenantId = record.tenant_id || 'default';
@@ -203,7 +210,7 @@ function requireApiKey(scopeRequired = null) {
     }
 
     // 마스터 키
-    if (rawKey === MASTER_KEY) {
+    if (safeEqual(rawKey, MASTER_KEY)) {
       req.apiKey = { id: 0, name: 'master', scopes: ['all'], rateLimit: 9999, tenant_id: 'default', isOperator: true };
       if (!ownsResource(req)) return res.status(404).json({ success: false, message: '대상을 찾을 수 없습니다' });
       return next();
