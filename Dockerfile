@@ -2,14 +2,14 @@
 # 2단계 빌드: 네이티브 모듈(better-sqlite3)을 컴파일하는 도구는 빌드 단계에만 두고, 실행 이미지에는 넣지 않는다.
 
 # ── 1단계: 운영 의존성 설치 ─────────────────────────────
-FROM node:20-alpine AS deps
+FROM node:26-alpine AS deps
 RUN apk add --no-cache python3 make g++
 WORKDIR /app
 COPY package*.json ./
 RUN npm ci --omit=dev && npm cache clean --force
 
 # ── 2단계: 실행 이미지 ──────────────────────────────────
-FROM node:20-alpine
+FROM node:26-alpine
 ENV NODE_ENV=production
 WORKDIR /app
 
